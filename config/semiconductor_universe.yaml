@@ -1,0 +1,69 @@
+universe_name: semiconductor_ai_infrastructure_v1
+cadence:
+  ingestion: continuous
+  review: weekly
+  alerting: material_event
+
+listed_equities:
+  compute_design:
+    - {ticker: NVDA, company: NVIDIA, role: ai_accelerators_and_platform}
+    - {ticker: AMD, company: Advanced Micro Devices, role: ai_accelerators_and_cpus}
+    - {ticker: AVGO, company: Broadcom, role: custom_accelerators_and_networking}
+    - {ticker: QCOM, company: Qualcomm, role: edge_compute}
+  manufacturing:
+    - {ticker: TSM, company: Taiwan Semiconductor Manufacturing, role: leading_edge_foundry}
+    - {ticker: INTC, company: Intel, role: integrated_device_and_foundry}
+  equipment:
+    - {ticker: ASML, company: ASML, role: lithography}
+    - {ticker: AMAT, company: Applied Materials, role: wafer_fab_equipment}
+    - {ticker: LRCX, company: Lam Research, role: etch_and_deposition}
+    - {ticker: KLAC, company: KLA, role: process_control}
+  memory:
+    - {ticker: MU, company: Micron, role: dram_hbm_nand}
+  architecture_and_ip:
+    - {ticker: ARM, company: Arm Holdings, role: cpu_ip}
+
+private_or_non_us_reference_entities:
+  - Huawei
+  - SMIC
+  - Hua Hong Semiconductor
+  - ChangXin Memory Technologies
+  - Yangtze Memory Technologies
+  - Empyrean Technology
+  - Naura Technology
+
+technology_nodes:
+  - EUV_lithography
+  - immersion_DUV_lithography
+  - EDA_software
+  - advanced_packaging
+  - HBM
+  - leading_edge_logic
+  - seven_nanometer_capacity
+  - optical_systems
+  - wafer_stage
+  - photoresist_and_electronic_gases
+
+financial_driver_nodes:
+  - addressable_market
+  - unit_volume
+  - average_selling_price
+  - market_share
+  - gross_margin
+  - research_and_development
+  - capital_expenditure
+  - operating_expense
+  - free_cash_flow
+  - valuation_multiple
+  - cost_of_capital
+
+first_event_families:
+  - export_control_change
+  - lithography_milestone
+  - fab_capacity_change
+  - ai_accelerator_launch
+  - benchmark_or_yield_milestone
+  - hyperscaler_capex_revision
+  - supply_chain_disruption
+  - earnings_and_guidance
+  - government_subsidy_or_restriction

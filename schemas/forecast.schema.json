@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/forecast.schema.json",
+  "title": "Auditable Multi-Horizon Equity Forecast",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "forecast_id",
+    "event_id",
+    "scenario_id",
+    "ticker",
+    "horizon",
+    "generated_at",
+    "information_cutoff",
+    "scenario_name",
+    "scenario_probability",
+    "revenue_delta_pct",
+    "eps_delta_pct",
+    "fair_value_delta_pct",
+    "expected_return_pct",
+    "confidence",
+    "priced_in_estimate",
+    "evidence_ids",
+    "monitoring_triggers",
+    "model_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "forecast_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scenario_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ticker": {
+      "type": "string",
+      "minLength": 1
+    },
+    "horizon": {
+      "enum": [
+        "market_1d_5d",
+        "tactical_1w_12w",
+        "fundamental_1q_8q",
+        "structural_2y_5y"
+      ]
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "scenario_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scenario_probability": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "revenue_delta_pct": {
+      "$ref": "#/$defs/range"
+    },
+    "eps_delta_pct": {
+      "$ref": "#/$defs/range"
+    },
+    "fair_value_delta_pct": {
+      "$ref": "#/$defs/range"
+    },
+    "expected_return_pct": {
+      "$ref": "#/$defs/range"
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "priced_in_estimate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "evidence_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "monitoring_triggers": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "$defs": {
+    "range": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}

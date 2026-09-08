@@ -1,0 +1,48 @@
+name: Bootstrap source tree
+
+on:
+  push:
+    branches:
+      - codex/immutable-evidence-repository
+    paths:
+      - .bootstrap/READY
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bootstrap-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out bootstrap commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Reconstruct and verify source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat .bootstrap/payload.* > /tmp/financial-insight-source.tar.gz.b64
+          base64 --decode /tmp/financial-insight-source.tar.gz.b64 > /tmp/financial-insight-source.tar.gz
+          echo "c2f9720451f848c726f89c120afd5f20225377ee1c4d6eef4aefc4858ccda8dc  /tmp/financial-insight-source.tar.gz" | sha256sum --check --strict
+          tar -xzf /tmp/financial-insight-source.tar.gz -C .
+          rm -rf .bootstrap .github/workflows/bootstrap.yml
+
+      - name: Replace bootstrap history with one reviewable commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_sha="$(git rev-parse HEAD~1)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git reset --soft "$base_sha"
+          git add --all
+          git commit -m "Build point-in-time causal research foundation"
+          git push --force-with-lease origin "HEAD:${GITHUB_REF_NAME}"
