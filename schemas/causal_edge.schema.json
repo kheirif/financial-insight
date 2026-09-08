@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/causal_edge.schema.json",
+  "title": "Auditable Temporal Causal Hypothesis Edge",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "edge_id",
+    "event_id",
+    "source_node",
+    "target_node",
+    "sign",
+    "lag_min_days",
+    "lag_max_days",
+    "prior_probability",
+    "posterior_probability",
+    "strength_mean",
+    "strength_std",
+    "evidence_ids",
+    "falsifiers",
+    "mechanism",
+    "generated_at",
+    "information_cutoff",
+    "model_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "edge_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_node": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_node": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sign": {
+      "enum": [
+        -1,
+        0,
+        1
+      ]
+    },
+    "lag_min_days": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "lag_max_days": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "prior_probability": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "posterior_probability": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "strength_mean": {
+      "type": "number"
+    },
+    "strength_std": {
+      "type": "number",
+      "minimum": 0
+    },
+    "evidence_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "falsifiers": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "mechanism": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

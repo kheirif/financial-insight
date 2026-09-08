@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/evidence.schema.json",
+  "title": "Immutable Point-in-Time Evidence Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evidence_id",
+    "document_family_id",
+    "source_name",
+    "source_tier",
+    "evidence_status",
+    "title",
+    "raw_content",
+    "content_hash",
+    "first_published_at",
+    "retrieved_at",
+    "available_to_model_at",
+    "language",
+    "metadata_json"
+  ],
+  "properties": {
+    "evidence_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "document_family_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_tier": {
+      "enum": [
+        "primary",
+        "high_trust_news",
+        "specialist",
+        "aggregator",
+        "social"
+      ]
+    },
+    "evidence_status": {
+      "enum": [
+        "rumor",
+        "reported",
+        "corroborated",
+        "confirmed",
+        "denied",
+        "superseded"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "raw_content": {
+      "type": "string",
+      "minLength": 1
+    },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "first_published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_updated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "retrieved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "canonical_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "provider_record_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "parent_evidence_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "lineage_relation": {
+      "oneOf": [
+        {
+          "enum": [
+            "update",
+            "correction",
+            "denial",
+            "confirmation",
+            "supersession",
+            "refinement",
+            "translation",
+            "syndication"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata_json": {
+      "type": "string",
+      "minLength": 2
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "parent_evidence_id"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "enum": [
+              "update",
+              "correction",
+              "denial",
+              "confirmation",
+              "supersession",
+              "refinement",
+              "translation",
+              "syndication"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_status": {
+            "const": "denied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      }
+    }
+  ]
+}
