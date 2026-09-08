@@ -1,0 +1,38 @@
+{
+  "event_id": "evt_2026_07_27_china_domestic_immersion_duv",
+  "parent_event_id": "evt_2025_12_17_china_euv_prototype",
+  "lineage_relation": "refinement",
+  "title": "Reported start of domestic immersion DUV manufacturing in China",
+  "first_published_at": "2026-07-27T14:13:00Z",
+  "last_updated_at": "2026-07-27T14:13:00Z",
+  "retrieved_at": "2026-08-25T00:00:00Z",
+  "available_to_model_at": "2026-08-25T00:00:00Z",
+  "source_name": "Reuters reporting on The Information",
+  "source_tier": "high_trust_news",
+  "evidence_status": "reported",
+  "event_type": "lithography_milestone",
+  "summary": "Reuters reported that China had begun manufacturing domestically developed immersion DUV tools, with limited initial production and significant remaining performance, reliability, and qualification risk.",
+  "entities": [
+    "China",
+    "ASML",
+    "SMIC",
+    "Hua Hong Semiconductor",
+    "ChangXin Memory Technologies",
+    "immersion_DUV_lithography"
+  ],
+  "evidence_ids": [
+    "ev_reuters_2026_07_27_duv",
+    "ev_reuters_2026_03_05_bottlenecks",
+    "ev_reuters_2025_12_17_euv_prototype"
+  ],
+  "novelty_score": 0.85,
+  "surprise_score": 0.7,
+  "magnitude_score": 0.7,
+  "confidence": 0.65,
+  "tags": [
+    "illustrative_analyst_scores",
+    "china",
+    "lithography",
+    "semiconductors"
+  ]
+}

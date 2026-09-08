@@ -1,0 +1,334 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import sqlite3
+
+
+@dataclass(frozen=True, slots=True)
+class Migration:
+    version: int
+    name: str
+    statements: tuple[str, ...]
+
+
+_BASE_STATEMENTS = (
+    """
+    CREATE TABLE evidence_records (
+        evidence_id TEXT PRIMARY KEY,
+        document_family_id TEXT NOT NULL,
+        source_name TEXT NOT NULL,
+        source_tier TEXT NOT NULL CHECK (source_tier IN (
+            'primary', 'high_trust_news', 'specialist', 'aggregator', 'social'
+        )),
+        evidence_status TEXT NOT NULL CHECK (evidence_status IN (
+            'rumor', 'reported', 'corroborated', 'confirmed', 'denied', 'superseded'
+        )),
+        title TEXT NOT NULL,
+        raw_content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        first_published_at TEXT NOT NULL,
+        last_updated_at TEXT,
+        retrieved_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        canonical_url TEXT,
+        provider_record_id TEXT,
+        language TEXT NOT NULL,
+        metadata_json TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_evidence_family_content
+        ON evidence_records(document_family_id, content_hash)
+    """,
+    """
+    CREATE INDEX idx_evidence_available
+        ON evidence_records(available_to_model_at, evidence_id)
+    """,
+    """
+    CREATE INDEX idx_evidence_family_available
+        ON evidence_records(document_family_id, available_to_model_at)
+    """,
+    """
+    CREATE TABLE evidence_lineage (
+        child_evidence_id TEXT PRIMARY KEY
+            REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        parent_evidence_id TEXT NOT NULL
+            REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        relation TEXT NOT NULL CHECK (relation IN (
+            'update', 'correction', 'denial', 'confirmation', 'supersession',
+            'refinement', 'translation', 'syndication'
+        )),
+        available_to_model_at TEXT NOT NULL,
+        CHECK (child_evidence_id <> parent_evidence_id)
+    )
+    """,
+    """
+    CREATE INDEX idx_evidence_lineage_parent
+        ON evidence_lineage(parent_evidence_id, available_to_model_at)
+    """,
+    """
+    CREATE TABLE events (
+        event_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        first_published_at TEXT NOT NULL,
+        last_updated_at TEXT,
+        retrieved_at TEXT,
+        available_to_model_at TEXT NOT NULL,
+        source_name TEXT NOT NULL,
+        source_tier TEXT NOT NULL CHECK (source_tier IN (
+            'primary', 'high_trust_news', 'specialist', 'aggregator', 'social'
+        )),
+        evidence_status TEXT NOT NULL CHECK (evidence_status IN (
+            'rumor', 'reported', 'corroborated', 'confirmed', 'denied', 'superseded'
+        )),
+        event_type TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        entities_json TEXT NOT NULL,
+        novelty_score REAL NOT NULL CHECK (novelty_score BETWEEN 0 AND 1),
+        surprise_score REAL NOT NULL CHECK (surprise_score BETWEEN -1 AND 1),
+        magnitude_score REAL NOT NULL CHECK (magnitude_score BETWEEN 0 AND 1),
+        confidence REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+        tags_json TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX idx_events_available
+        ON events(available_to_model_at, event_id)
+    """,
+    """
+    CREATE TABLE event_evidence (
+        event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE RESTRICT,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        linked_at TEXT NOT NULL,
+        PRIMARY KEY (event_id, evidence_id),
+        UNIQUE (event_id, ordinal)
+    )
+    """,
+    """
+    CREATE INDEX idx_event_evidence_evidence
+        ON event_evidence(evidence_id, event_id)
+    """,
+    """
+    CREATE TABLE event_lineage (
+        child_event_id TEXT PRIMARY KEY REFERENCES events(event_id) ON DELETE RESTRICT,
+        parent_event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE RESTRICT,
+        relation TEXT NOT NULL CHECK (relation IN (
+            'update', 'correction', 'denial', 'confirmation', 'supersession',
+            'refinement', 'translation', 'syndication'
+        )),
+        available_to_model_at TEXT NOT NULL,
+        CHECK (child_event_id <> parent_event_id)
+    )
+    """,
+    """
+    CREATE INDEX idx_event_lineage_parent
+        ON event_lineage(parent_event_id, available_to_model_at)
+    """,
+    """
+    CREATE TABLE causal_edges (
+        edge_id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE RESTRICT,
+        source_node TEXT NOT NULL,
+        target_node TEXT NOT NULL,
+        sign INTEGER NOT NULL CHECK (sign IN (-1, 0, 1)),
+        lag_min_days INTEGER NOT NULL CHECK (lag_min_days >= 0),
+        lag_max_days INTEGER NOT NULL CHECK (lag_max_days >= lag_min_days),
+        prior_probability REAL NOT NULL CHECK (prior_probability BETWEEN 0 AND 1),
+        posterior_probability REAL NOT NULL CHECK (posterior_probability BETWEEN 0 AND 1),
+        strength_mean REAL NOT NULL,
+        strength_std REAL NOT NULL CHECK (strength_std >= 0),
+        falsifiers_json TEXT NOT NULL,
+        mechanism TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX idx_causal_edges_event_generated
+        ON causal_edges(event_id, generated_at)
+    """,
+    """
+    CREATE TABLE causal_edge_evidence (
+        edge_id TEXT NOT NULL REFERENCES causal_edges(edge_id) ON DELETE RESTRICT,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (edge_id, evidence_id),
+        UNIQUE (edge_id, ordinal)
+    )
+    """,
+    """
+    CREATE TABLE scenarios (
+        scenario_id TEXT PRIMARY KEY,
+        scenario_set_id TEXT NOT NULL,
+        event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE RESTRICT,
+        horizon TEXT NOT NULL CHECK (horizon IN (
+            'market_1d_5d', 'tactical_1w_12w', 'fundamental_1q_8q', 'structural_2y_5y'
+        )),
+        name TEXT NOT NULL,
+        probability REAL NOT NULL CHECK (probability BETWEEN 0 AND 1),
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        generated_at TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        assumptions_json TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        UNIQUE (scenario_set_id, name),
+        UNIQUE (scenario_set_id, ordinal)
+    )
+    """,
+    """
+    CREATE INDEX idx_scenarios_event_generated
+        ON scenarios(event_id, generated_at)
+    """,
+    """
+    CREATE TABLE scenario_evidence (
+        scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (scenario_id, evidence_id),
+        UNIQUE (scenario_id, ordinal)
+    )
+    """,
+    """
+    CREATE TABLE forecasts (
+        forecast_id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL REFERENCES events(event_id) ON DELETE RESTRICT,
+        scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+        ticker TEXT NOT NULL,
+        horizon TEXT NOT NULL CHECK (horizon IN (
+            'market_1d_5d', 'tactical_1w_12w', 'fundamental_1q_8q', 'structural_2y_5y'
+        )),
+        generated_at TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        scenario_name TEXT NOT NULL,
+        scenario_probability REAL NOT NULL CHECK (scenario_probability BETWEEN 0 AND 1),
+        revenue_delta_low REAL NOT NULL,
+        revenue_delta_high REAL NOT NULL,
+        eps_delta_low REAL NOT NULL,
+        eps_delta_high REAL NOT NULL,
+        fair_value_delta_low REAL NOT NULL,
+        fair_value_delta_high REAL NOT NULL,
+        expected_return_low REAL NOT NULL,
+        expected_return_high REAL NOT NULL,
+        confidence REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+        priced_in_estimate REAL NOT NULL CHECK (priced_in_estimate BETWEEN 0 AND 1),
+        model_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE INDEX idx_forecasts_event_generated
+        ON forecasts(event_id, generated_at)
+    """,
+    """
+    CREATE INDEX idx_forecasts_ticker_horizon_generated
+        ON forecasts(ticker, horizon, generated_at)
+    """,
+    """
+    CREATE TABLE forecast_evidence (
+        forecast_id TEXT NOT NULL REFERENCES forecasts(forecast_id) ON DELETE RESTRICT,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        PRIMARY KEY (forecast_id, evidence_id),
+        UNIQUE (forecast_id, ordinal)
+    )
+    """,
+    """
+    CREATE TABLE forecast_monitoring_triggers (
+        forecast_id TEXT NOT NULL REFERENCES forecasts(forecast_id) ON DELETE RESTRICT,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+        trigger_text TEXT NOT NULL,
+        PRIMARY KEY (forecast_id, ordinal)
+    )
+    """,
+)
+
+
+_IMMUTABLE_TABLES = (
+    "evidence_records",
+    "evidence_lineage",
+    "events",
+    "event_evidence",
+    "event_lineage",
+    "causal_edges",
+    "causal_edge_evidence",
+    "scenarios",
+    "scenario_evidence",
+    "forecasts",
+    "forecast_evidence",
+    "forecast_monitoring_triggers",
+)
+
+
+def _immutable_triggers(table: str) -> tuple[str, str]:
+    return (
+        f"""
+        CREATE TRIGGER {table}_reject_update
+        BEFORE UPDATE ON {table}
+        BEGIN
+            SELECT RAISE(ABORT, '{table} is append-only');
+        END
+        """,
+        f"""
+        CREATE TRIGGER {table}_reject_delete
+        BEFORE DELETE ON {table}
+        BEGIN
+            SELECT RAISE(ABORT, '{table} is append-only');
+        END
+        """,
+    )
+
+
+MIGRATIONS = (
+    Migration(
+        version=1,
+        name="initial_point_in_time_repository",
+        statements=_BASE_STATEMENTS
+        + tuple(
+            statement
+            for table in _IMMUTABLE_TABLES
+            for statement in _immutable_triggers(table)
+        ),
+    ),
+)
+
+
+def apply_migrations(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TEXT NOT NULL
+        )
+        """
+    )
+    applied = {
+        int(row[0])
+        for row in connection.execute("SELECT version FROM schema_migrations")
+    }
+    for migration in MIGRATIONS:
+        if migration.version in applied:
+            continue
+        applied_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        with connection:
+            for statement in migration.statements:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
+                (migration.version, migration.name, applied_at),
+            )
