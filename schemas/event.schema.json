@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/event.schema.json",
+  "title": "Point-in-Time Financial Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "title",
+    "first_published_at",
+    "available_to_model_at",
+    "source_name",
+    "source_tier",
+    "evidence_status",
+    "event_type",
+    "summary",
+    "entities",
+    "evidence_ids",
+    "novelty_score",
+    "surprise_score",
+    "magnitude_score",
+    "confidence"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parent_event_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "lineage_relation": {
+      "oneOf": [
+        {
+          "enum": [
+            "update",
+            "correction",
+            "denial",
+            "confirmation",
+            "supersession",
+            "refinement",
+            "translation",
+            "syndication"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "first_published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_updated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "retrieved_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_tier": {
+      "enum": [
+        "primary",
+        "high_trust_news",
+        "specialist",
+        "aggregator",
+        "social"
+      ]
+    },
+    "evidence_status": {
+      "enum": [
+        "rumor",
+        "reported",
+        "corroborated",
+        "confirmed",
+        "denied",
+        "superseded"
+      ]
+    },
+    "event_type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "evidence_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "novelty_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "surprise_score": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
+    "magnitude_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

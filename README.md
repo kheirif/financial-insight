@@ -1,1 +1,164 @@
-# financial-insight
+# Financial Insight
+
+Financial Insight is an **auditable, news-driven causal investment research engine** for public equities. The initial domain is semiconductors and AI infrastructure.
+
+The system is designed to turn time-stamped evidence into explicit, testable investment reasoning:
+
+> source version → claim state → event lineage → causal hypotheses → scenarios → company drivers → forecast ranges → monitoring triggers
+
+It is not an autonomous trading bot, and it does not treat an LLM-generated explanation as proof of causality.
+
+## Current status
+
+The foundation milestone is implemented:
+
+- immutable source-evidence records with SHA-256 verification;
+- separate publication, update, retrieval, and model-availability timestamps;
+- deterministic duplicate handling within a document family;
+- correction, denial, confirmation, and supersession lineage;
+- point-in-time evidence and event queries;
+- append-only events, causal hypotheses, scenario sets, and forecasts;
+- database-level triggers that reject updates and deletes;
+- referential checks preventing analytical records from citing future evidence;
+- SQLite migrations and persistence tests;
+- GitHub Actions coverage for Python 3.11, 3.12, and 3.13.
+
+The project remains a research and engineering prototype. It has not established live predictive performance and does not submit brokerage orders.
+
+## Design principles
+
+### Point-in-time integrity
+
+A historical replay must only see information that the system could actually access at that time. Every evidence record therefore keeps these timestamps separately:
+
+- `first_published_at`
+- `last_updated_at`
+- `retrieved_at`
+- `available_to_model_at`
+
+All analytical objects also preserve `generated_at`, `information_cutoff`, `model_version`, and `data_snapshot_id`.
+
+### Append-only evidence
+
+Corrections and denials are new records. They never overwrite the earlier report. SQLite triggers enforce append-only behavior even if code bypasses the repository API.
+
+### Bounded LLM role
+
+LLMs may extract claims, resolve entities, propose causal links, identify counterarguments, and write explanations. They may not establish causal validity, invent unavailable evidence, or place trades.
+
+### Multi-horizon reasoning
+
+Immediate price reaction, tactical drift, fundamental estimate revisions, and structural change require separate targets and assumptions:
+
+- 1–5 trading days
+- 1–12 weeks
+- 1–8 quarters
+- 2–5 years
+
+## Repository layout
+
+```text
+.github/workflows/ci.yml                 Continuous integration
+AGENTS.md                               Persistent instructions for Codex
+CODEX.md                                Build roadmap and engineering guardrails
+config/semiconductor_universe.yaml      Initial domain ontology and issuer universe
+docs/                                   Architecture, data model, research, and validation
+examples/                               Illustrative event and repository usage
+schemas/                                JSON Schemas for public contracts
+src/causal_investment_engine/           Python package
+  contracts.py                          Immutable domain contracts
+  repository/                           SQLite storage, migrations, and errors
+  scoring.py                            Transparent Bayesian/scenario utilities
+  validation.py                         Calibration and walk-forward utilities
+tests/                                  Contract, repository, and scoring tests
+```
+
+## Quick start
+
+Python 3.11 or later is required.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install "setuptools>=68"
+python -m pip install --no-deps --no-build-isolation -e .
+python -m unittest discover -s tests -v
+```
+
+Run the example:
+
+```bash
+python examples/point_in_time_repository.py
+```
+
+## Minimal usage
+
+```python
+from datetime import datetime, timedelta, timezone
+
+from causal_investment_engine import (
+    EvidenceRecord,
+    EvidenceStatus,
+    SourceTier,
+    SQLiteResearchRepository,
+)
+
+utc = timezone.utc
+published = datetime(2026, 9, 8, 16, 0, tzinfo=utc)
+retrieved = published + timedelta(minutes=2)
+content = "A source reports a new semiconductor manufacturing milestone."
+
+evidence = EvidenceRecord(
+    evidence_id="evidence-2026-09-08-001",
+    document_family_id="source-story-001",
+    source_name="Example source",
+    source_tier=SourceTier.HIGH_TRUST_NEWS,
+    evidence_status=EvidenceStatus.REPORTED,
+    title="Reported manufacturing milestone",
+    raw_content=content,
+    content_hash=EvidenceRecord.sha256(content),
+    first_published_at=published,
+    retrieved_at=retrieved,
+    available_to_model_at=retrieved,
+)
+
+with SQLiteResearchRepository("financial_insight.sqlite3") as repository:
+    repository.append_evidence(evidence)
+    visible = repository.list_evidence(as_of=retrieved)
+```
+
+## Integrity guarantees in the current implementation
+
+The repository rejects:
+
+- naive datetimes;
+- model-availability timestamps earlier than retrieval;
+- content hashes that do not match raw content;
+- denied claims without explicit denial lineage;
+- records that reuse an identifier with a different immutable payload;
+- event, edge, scenario, or forecast references to unknown evidence;
+- references to evidence unavailable at the stated information cutoff;
+- forecasts that reference an inconsistent or future scenario;
+- direct SQL updates or deletes against audit tables.
+
+Exact retries are idempotent. If the same document-family/content pair arrives under a second identifier with identical provenance and state, the repository returns the existing canonical evidence ID. Conflicting metadata for the same family/content pair is rejected rather than silently collapsed.
+
+## Near-term roadmap
+
+1. Source registry and ingestion adapters with licensing metadata.
+2. Article-family clustering and source-version tracking.
+3. Structured claim extraction with human labels and schema validation.
+4. Entity resolution against the semiconductor ontology.
+5. Temporal causal graph and edge-review workflow.
+6. Historical event replay, controls, placebos, and causal refutation.
+7. Bayesian scenario calibration and company-driver translation.
+8. Event cards, thesis tracking, and weekly research briefs.
+9. Prospective paper evaluation before any capital-allocation use.
+
+See `docs/mvp_plan.md` for milestone detail and `CODEX.md` for the next implementation ticket.
+
+## Safety and compliance boundary
+
+Do not commit brokerage credentials, account identifiers, paid data, personal transaction exports, or production secrets. Use synthetic fixtures in tests.
+
+The system is for investment research and decision support. Historical simulations and model forecasts are not proof of future returns. Live trading, personalized advice to third parties, and performance marketing remain out of scope pending separate legal, compliance, security, and validation work.
