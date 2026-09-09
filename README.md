@@ -80,6 +80,7 @@ Python 3.11 or later is required.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
+python -m pip install "setuptools>=68"
 python -m pip install --no-deps --no-build-isolation -e .
 python -m unittest discover -s tests -v
 ```

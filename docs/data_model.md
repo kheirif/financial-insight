@@ -84,9 +84,23 @@ Every audit table has SQLite `BEFORE UPDATE` and `BEFORE DELETE` triggers that a
 
 Exact retries are idempotent through a canonical hash of the complete domain record. Reusing an identifier with a different payload raises `ImmutableRecordConflict`.
 
+Contracts normalize verified SHA-256 content hashes to lowercase and real-valued
+fields to floats, including range bounds and zero values. An integer supplied for
+a real-valued field therefore has the same record hash after a SQLite round trip.
+
+This normalization is part of the initial, unreleased foundation. Existing
+experimental databases are not rewritten: rows created before normalization with
+integer-valued real fields, negative zero, or uppercase content hashes may still
+fail an idempotent retry or evidence deduplication. Preserve any such audit
+database; it requires a separately designed compatibility upgrade before reuse.
+
 ## Migration strategy
 
 Migrations are ordered, forward-only Python declarations in `repository/migrations.py` and are recorded in `schema_migrations`.
+
+Each migration's statements and ledger entry run inside a SQLite savepoint, so a
+failed migration rolls back its DDL as well as its data changes. Savepoints also
+preserve a caller's enclosing transaction.
 
 After a migration has reached a shared branch:
 

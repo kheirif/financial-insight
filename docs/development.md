@@ -7,10 +7,13 @@ Use Python 3.11 or later.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
+python -m pip install "setuptools>=68"
 python -m pip install --no-deps --no-build-isolation -e .
 ```
 
-No runtime third-party dependency is currently required.
+Setuptools is the build backend declared in `pyproject.toml`. Install it in the
+virtual environment before using `--no-build-isolation`; fresh Python environments
+may not include it. No runtime third-party dependency is currently required.
 
 ## Validation commands
 

@@ -57,6 +57,7 @@ def _jsonable(value: Any) -> Any:
 
 
 def canonical_record_json(record: Any) -> str:
+    """Encode records whose contracts normalize numeric fields and content hashes."""
     return json.dumps(
         _jsonable(record),
         sort_keys=True,

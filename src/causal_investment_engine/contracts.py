@@ -53,6 +53,17 @@ def _require_probability(name: str, value: float) -> None:
         raise ValueError(f"{name} must be between 0 and 1; received {value}")
 
 
+def _canonical_float(value: float) -> float:
+    """Match SQLite REAL values, including its loss of negative zero."""
+    converted = float(value)
+    return 0.0 if converted == 0.0 else converted
+
+
+def _normalize_float_fields(record: object, *names: str) -> None:
+    for name in names:
+        object.__setattr__(record, name, _canonical_float(getattr(record, name)))
+
+
 def _require_aware(name: str, value: datetime) -> None:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{name} must be timezone-aware")
@@ -138,6 +149,7 @@ class EvidenceRecord:
         expected_hash = self.sha256(self.raw_content)
         if self.content_hash.lower() != expected_hash:
             raise ValueError("content_hash must be the SHA-256 hash of raw_content")
+        object.__setattr__(self, "content_hash", expected_hash)
 
         for name, value in (
             ("first_published_at", self.first_published_at),
@@ -270,6 +282,9 @@ class Event:
             raise ValueError("surprise_score must be between -1 and 1")
         _require_probability("magnitude_score", self.magnitude_score)
         _require_probability("confidence", self.confidence)
+        _normalize_float_fields(
+            self, "novelty_score", "surprise_score", "magnitude_score", "confidence"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +335,13 @@ class CausalEdge:
             generated_at=self.generated_at,
             information_cutoff=self.information_cutoff,
         )
+        _normalize_float_fields(
+            self,
+            "prior_probability",
+            "posterior_probability",
+            "strength_mean",
+            "strength_std",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,6 +381,7 @@ class Scenario:
             generated_at=self.generated_at,
             information_cutoff=self.information_cutoff,
         )
+        _normalize_float_fields(self, "probability")
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,8 +434,14 @@ class Forecast:
         ):
             if len(bounds) != 2 or bounds[0] > bounds[1]:
                 raise ValueError(f"{name} must be an ordered (low, high) pair")
+            object.__setattr__(
+                self, name, (_canonical_float(bounds[0]), _canonical_float(bounds[1]))
+            )
         _require_unique_text_tuple("evidence_ids", self.evidence_ids)
         _require_unique_text_tuple("monitoring_triggers", self.monitoring_triggers)
+        _normalize_float_fields(
+            self, "scenario_probability", "confidence", "priced_in_estimate"
+        )
 
 
 def assert_scenario_probabilities_sum_to_one(

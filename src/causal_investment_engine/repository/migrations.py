@@ -325,10 +325,24 @@ def apply_migrations(connection: sqlite3.Connection) -> None:
         if migration.version in applied:
             continue
         applied_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        with connection:
+        # A connection context manager does not begin a transaction for DDL.
+        # A savepoint also composes with an existing caller-owned transaction.
+        owns_transaction = not connection.in_transaction
+        connection.execute("SAVEPOINT schema_migration")
+        try:
             for statement in migration.statements:
                 connection.execute(statement)
             connection.execute(
                 "INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
                 (migration.version, migration.name, applied_at),
             )
+            connection.execute("RELEASE SAVEPOINT schema_migration")
+        except BaseException:
+            if owns_transaction:
+                # Releasing an outermost savepoint commits; retrying RELEASE
+                # after a failed commit can encounter the same lock failure.
+                connection.rollback()
+            elif connection.in_transaction:
+                connection.execute("ROLLBACK TO SAVEPOINT schema_migration")
+                connection.execute("RELEASE SAVEPOINT schema_migration")
+            raise
