@@ -20,6 +20,14 @@ Build a causal investment intelligence engine for public equities. Start with se
 
 The foundation is not a validated investment model. No source ingestion, LLM extraction, empirical causal estimator, valuation engine, or live performance claim exists yet.
 
+### Source and ingestion contracts — implemented
+
+Immutable `SourceDefinition` and `IngestionEnvelope` contracts now cover source
+policy versions, explicit permitted/requested uses, adapter provenance, timestamp
+validation, and revision references. Python contracts and matching JSON Schemas
+are documented in `docs/data_model.md`. Registry persistence, policy enforcement,
+and the deterministic ingestion service remain unimplemented.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -72,6 +80,12 @@ Status: **implemented**.
 
 Remaining foundation work should be limited to defects, migration hardening, concurrency tests, and a later PostgreSQL adapter if justified by scale.
 
+Known defect to address in a focused follow-up: older contracts compare aware
+datetimes directly and can misorder instants in a repeated daylight-saving hour.
+A direct `EvidenceRecord` can consequently fail its SQLite round trip. The new
+source and ingestion contracts normalize to UTC; see `docs/data_model.md` for
+the remaining foundation limitation.
+
 ### Workstream B — Event intelligence
 
 - Source registry with trust tier, license class, redistribution constraints, cadence, and primary/secondary designation.
@@ -110,7 +124,7 @@ Remaining foundation work should be limited to defects, migration hardening, con
 
 Implement only this scope:
 
-1. Add immutable `SourceDefinition` and `IngestionEnvelope` contracts.
+1. Add immutable `SourceDefinition` and `IngestionEnvelope` contracts. **Implemented; persistence and cross-record enforcement remain below.**
 2. Persist source definitions with trust tier, source type, license class, allowed uses, cadence, canonical domain/provider, and active dates.
 3. Add a deterministic ingestion service that:
    - accepts already-retrieved UTF-8 content and metadata;

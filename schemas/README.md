@@ -7,3 +7,13 @@ The Python dataclasses apply additional cross-field checks that JSON Schema alon
 does not fully express, including timestamp ordering, SHA-256 content validation,
 scenario-set probability totals, and ordered numerical ranges. Treat successful
 JSON Schema validation as necessary but not sufficient before persistence.
+
+`source_definition.schema.json` and `ingestion_envelope.schema.json` describe the
+new contracts, which are not yet persisted. In addition to the checks above,
+Python validates effective-window ordering, policy observation timestamps,
+UTF-8 encodability, JSON-object metadata, and self references. JSON arrays for
+permitted/requested uses must become tuples of `SourceUse` members when creating
+Python contracts; other enum and datetime fields likewise require conversion.
+Permission order is canonicalized by the Python contracts. Neither schema nor
+contract construction verifies source existence, licensing terms, or whether a
+source permits ingestion; those are future registry/service responsibilities.

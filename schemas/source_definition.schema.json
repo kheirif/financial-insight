@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/source_definition.schema.json",
+  "title": "Immutable Source Definition",
+  "description": "One source-policy version. Declarations do not grant permissions; registry lookup and policy enforcement are separate.",
+  "$comment": "Required fields mirror the Python constructor's non-default fields. Python validation additionally enforces timestamp ordering and rejects a self-referencing supersedes_source_version_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_id",
+    "source_version_id",
+    "source_name",
+    "source_tier",
+    "source_type",
+    "is_primary",
+    "license_class",
+    "allowed_uses",
+    "license_reference",
+    "redistribution_constraints",
+    "cadence",
+    "active_from",
+    "retrieved_at",
+    "available_to_model_at",
+    "enabled"
+  ],
+  "properties": {
+    "source_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source_version_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source_tier": {
+      "enum": [
+        "primary",
+        "high_trust_news",
+        "specialist",
+        "aggregator",
+        "social"
+      ]
+    },
+    "source_type": {
+      "enum": [
+        "sec_filing",
+        "company_ir",
+        "regulator",
+        "government",
+        "news_provider",
+        "specialist",
+        "aggregator",
+        "social"
+      ]
+    },
+    "is_primary": {
+      "type": "boolean"
+    },
+    "license_class": {
+      "enum": [
+        "public_domain",
+        "open_license",
+        "licensed",
+        "permission_required",
+        "synthetic"
+      ]
+    },
+    "allowed_uses": {
+      "description": "Explicit permissions; an empty array grants no uses. License class does not imply permission.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "raw_storage",
+          "internal_research",
+          "redistribution"
+        ]
+      }
+    },
+    "license_reference": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "redistribution_constraints": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "cadence": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "active_from": {
+      "description": "Inclusive effective start, independent of when this policy version became known.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "retrieved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "canonical_domain": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null
+    },
+    "provider": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null
+    },
+    "active_until": {
+      "description": "Exclusive effective end; null means no declared end. Python checks that this is after active_from.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "default": null
+    },
+    "supersedes_source_version_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "required": [
+            "canonical_domain"
+          ],
+          "properties": {
+            "canonical_domain": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "if": {
+        "properties": {
+          "source_tier": {
+            "const": "primary"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "is_primary": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "is_primary": {
+            "const": false
+          }
+        }
+      }
+    }
+  ]
+}

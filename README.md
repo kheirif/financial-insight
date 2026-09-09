@@ -25,6 +25,12 @@ The foundation milestone is implemented:
 
 The project remains a research and engineering prototype. It has not established live predictive performance and does not submit brokerage orders.
 
+The next milestone has immutable `SourceDefinition` and `IngestionEnvelope`
+contracts with explicit source-policy versions, licensing/use declarations,
+adapter provenance, and timestamp validation. Registry persistence and ingestion
+policy enforcement remain to be implemented. See [the contract documentation and
+synthetic example](docs/data_model.md#source-and-ingestion-contracts-not-yet-persisted).
+
 ## Design principles
 
 ### Point-in-time integrity

@@ -7,9 +7,14 @@ from .contracts import (
     Event,
     Forecast,
     Horizon,
+    IngestionEnvelope,
+    LicenseClass,
     LineageRelation,
     Scenario,
+    SourceDefinition,
     SourceTier,
+    SourceType,
+    SourceUse,
 )
 from .repository import SQLiteResearchRepository
 
@@ -20,8 +25,13 @@ __all__ = [
     "Event",
     "Forecast",
     "Horizon",
+    "IngestionEnvelope",
+    "LicenseClass",
     "LineageRelation",
     "Scenario",
+    "SourceDefinition",
     "SourceTier",
+    "SourceType",
+    "SourceUse",
     "SQLiteResearchRepository",
 ]

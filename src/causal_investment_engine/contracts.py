@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from hashlib import sha256
 import json
@@ -23,6 +23,31 @@ class SourceTier(str, Enum):
     SPECIALIST = "specialist"
     AGGREGATOR = "aggregator"
     SOCIAL = "social"
+
+
+class SourceType(str, Enum):
+    SEC_FILING = "sec_filing"
+    COMPANY_IR = "company_ir"
+    REGULATOR = "regulator"
+    GOVERNMENT = "government"
+    NEWS_PROVIDER = "news_provider"
+    SPECIALIST = "specialist"
+    AGGREGATOR = "aggregator"
+    SOCIAL = "social"
+
+
+class LicenseClass(str, Enum):
+    PUBLIC_DOMAIN = "public_domain"
+    OPEN_LICENSE = "open_license"
+    LICENSED = "licensed"
+    PERMISSION_REQUIRED = "permission_required"
+    SYNTHETIC = "synthetic"
+
+
+class SourceUse(str, Enum):
+    RAW_STORAGE = "raw_storage"
+    INTERNAL_RESEARCH = "internal_research"
+    REDISTRIBUTION = "redistribution"
 
 
 class Horizon(str, Enum):
@@ -102,6 +127,197 @@ def _require_analysis_timestamps(
     _require_aware("information_cutoff", information_cutoff)
     if information_cutoff > generated_at:
         raise ValueError("information_cutoff cannot be after generated_at")
+
+
+def _contract_datetime_utc(name: str, value: datetime) -> datetime:
+    if not isinstance(value, datetime):
+        raise ValueError(f"{name} must be a timezone-aware datetime")
+    _require_aware(name, value)
+    # Same-zone datetime comparisons ignore DST fold. Compare actual instants.
+    return value.astimezone(timezone.utc)
+
+
+def _canonical_source_uses(
+    name: str, values: tuple[SourceUse, ...]
+) -> tuple[SourceUse, ...]:
+    if not isinstance(values, tuple) or any(
+        not isinstance(value, SourceUse) for value in values
+    ):
+        raise ValueError(f"{name} must be a tuple of SourceUse values")
+    if len(set(values)) != len(values):
+        raise ValueError(f"{name} values must be unique")
+    return tuple(sorted(values, key=lambda value: value.value))
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"metadata_json cannot contain non-JSON constant {value}")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDefinition:
+    """One immutable source-policy version; declarations do not grant permissions.
+
+    Active dates describe a half-open effective window. Retrieval and model
+    availability describe when this policy version became known, independently
+    of that window. Registry lookups and permission enforcement are separate.
+    """
+
+    source_id: str
+    source_version_id: str
+    source_name: str
+    source_tier: SourceTier
+    source_type: SourceType
+    is_primary: bool
+    license_class: LicenseClass
+    allowed_uses: tuple[SourceUse, ...]
+    license_reference: str
+    redistribution_constraints: str
+    cadence: str
+    active_from: datetime
+    retrieved_at: datetime
+    available_to_model_at: datetime
+    enabled: bool
+    canonical_domain: str | None = None
+    provider: str | None = None
+    active_until: datetime | None = None
+    supersedes_source_version_id: str | None = None
+
+    def __post_init__(self) -> None:
+        for name in (
+            "source_id", "source_version_id", "source_name", "license_reference",
+            "redistribution_constraints", "cadence",
+        ):
+            _require_text(name, getattr(self, name))
+        for name, enum_type in (
+            ("source_tier", SourceTier),
+            ("source_type", SourceType),
+            ("license_class", LicenseClass),
+        ):
+            if not isinstance(getattr(self, name), enum_type):
+                raise ValueError(f"{name} must be a {enum_type.__name__}")
+        for name in ("is_primary", "enabled"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"{name} must be a bool")
+        if self.is_primary != (self.source_tier is SourceTier.PRIMARY):
+            raise ValueError("is_primary must agree with source_tier primary")
+        object.__setattr__(
+            self, "allowed_uses", _canonical_source_uses("allowed_uses", self.allowed_uses)
+        )
+        for name in ("canonical_domain", "provider", "supersedes_source_version_id"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_text(name, value)
+        if self.canonical_domain is None and self.provider is None:
+            raise ValueError("canonical_domain or provider is required")
+        if self.supersedes_source_version_id == self.source_version_id:
+            raise ValueError("supersedes_source_version_id cannot reference itself")
+        for name in ("active_from", "retrieved_at", "available_to_model_at"):
+            object.__setattr__(self, name, _contract_datetime_utc(name, getattr(self, name)))
+        if self.available_to_model_at < self.retrieved_at:
+            raise ValueError("available_to_model_at cannot precede retrieved_at")
+        if self.active_until is not None:
+            object.__setattr__(
+                self, "active_until", _contract_datetime_utc("active_until", self.active_until)
+            )
+            if self.active_until <= self.active_from:
+                raise ValueError("active_until must be after active_from")
+
+
+@dataclass(frozen=True, slots=True)
+class IngestionEnvelope:
+    """Already-retrieved UTF-8 text and adapter provenance, before persistence.
+
+    Source IDs pin the policy to be checked by a future ingestion service.
+    Requested uses express intent, not permission. No content is rewritten or
+    hashed here; the ingestion service will hash and persist approved content.
+    """
+
+    evidence_id: str
+    source_id: str
+    source_version_id: str
+    document_family_id: str
+    evidence_status: EvidenceStatus
+    title: str
+    raw_content: str
+    first_published_at: datetime
+    retrieved_at: datetime
+    available_to_model_at: datetime
+    adapter_name: str
+    adapter_version: str
+    requested_uses: tuple[SourceUse, ...]
+    last_updated_at: datetime | None = None
+    canonical_url: str | None = None
+    provider_record_id: str | None = None
+    parent_evidence_id: str | None = None
+    lineage_relation: LineageRelation | None = None
+    language: str = "en"
+    metadata_json: str = "{}"
+
+    def __post_init__(self) -> None:
+        for name in (
+            "evidence_id", "source_id", "source_version_id", "document_family_id",
+            "title", "raw_content", "adapter_name", "adapter_version", "language",
+            "metadata_json",
+        ):
+            _require_text(name, getattr(self, name))
+        try:
+            self.raw_content.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("raw_content must be valid UTF-8 text") from exc
+        if not isinstance(self.evidence_status, EvidenceStatus):
+            raise ValueError("evidence_status must be an EvidenceStatus")
+        if self.lineage_relation is not None and not isinstance(
+            self.lineage_relation, LineageRelation
+        ):
+            raise ValueError("lineage_relation must be a LineageRelation")
+        object.__setattr__(
+            self, "requested_uses",
+            _canonical_source_uses("requested_uses", self.requested_uses),
+        )
+        if SourceUse.RAW_STORAGE not in self.requested_uses:
+            raise ValueError("requested_uses must include raw_storage")
+        for name in ("canonical_url", "provider_record_id"):
+            value = getattr(self, name)
+            if value is not None:
+                _require_text(name, value)
+        if self.canonical_url is None and self.provider_record_id is None:
+            raise ValueError("canonical_url or provider_record_id is required")
+        for name in ("first_published_at", "retrieved_at", "available_to_model_at"):
+            object.__setattr__(self, name, _contract_datetime_utc(name, getattr(self, name)))
+        if self.retrieved_at < self.first_published_at:
+            raise ValueError("retrieved_at cannot precede first_published_at")
+        if self.available_to_model_at < self.retrieved_at:
+            raise ValueError("available_to_model_at cannot precede retrieved_at")
+        if self.last_updated_at is not None:
+            object.__setattr__(
+                self, "last_updated_at",
+                _contract_datetime_utc("last_updated_at", self.last_updated_at),
+            )
+            if self.last_updated_at < self.first_published_at:
+                raise ValueError("last_updated_at cannot precede first_published_at")
+            if self.last_updated_at > self.retrieved_at:
+                raise ValueError("last_updated_at cannot be after retrieved_at")
+        _require_parent_relation(
+            parent_name="parent_evidence_id",
+            parent_id=self.parent_evidence_id,
+            relation=self.lineage_relation,
+            own_id=self.evidence_id,
+        )
+        if self.evidence_status is EvidenceStatus.DENIED and (
+            self.parent_evidence_id is None
+            or self.lineage_relation is not LineageRelation.DENIAL
+        ):
+            raise ValueError("denied evidence must be linked to the denied evidence")
+        if self.lineage_relation is LineageRelation.DENIAL and (
+            self.evidence_status is not EvidenceStatus.DENIED
+        ):
+            raise ValueError("denial lineage requires denied evidence status")
+        try:
+            metadata = json.loads(self.metadata_json, parse_constant=_reject_json_constant)
+        except json.JSONDecodeError as exc:
+            raise ValueError("metadata_json must be valid JSON") from exc
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata_json must encode a JSON object")
 
 
 @dataclass(frozen=True, slots=True)

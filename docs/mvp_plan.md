@@ -39,7 +39,9 @@ Delivered:
 
 ### Milestone 1B — Source registry and ingestion adapters
 
-Status: **next**.
+Status: **in progress**. Immutable source and ingestion contracts are implemented;
+registry persistence and the deterministic ingestion service are next. Contract
+construction alone does not enforce a source's permissions or persist evidence.
 
 Deliverables:
 

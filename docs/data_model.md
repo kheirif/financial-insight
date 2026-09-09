@@ -28,6 +28,134 @@ The repository rejects evidence unavailable at `information_cutoff`.
 
 ## Main records
 
+### Source and ingestion contracts (not yet persisted)
+
+`SourceDefinition` and `IngestionEnvelope` are frozen Python dataclasses exported
+from `causal_investment_engine`. They introduce no database tables or changes to
+the existing `EvidenceRecord` contract. Schema migration version 1 is unchanged.
+The registry and ingestion service will need a forward-only migration when they
+persist these records and their links to evidence.
+
+`SourceDefinition` describes one source-policy version:
+
+- `source_id` is the stable source identity; `source_version_id` identifies this
+  immutable policy version. A changed policy receives a new version ID and can
+  link to the earlier version through `supersedes_source_version_id`.
+- `source_name`, `source_type`, and `source_tier` describe the source. `is_primary`
+  must agree with whether the tier is `SourceTier.PRIMARY`.
+- `license_class`, `license_reference`, `allowed_uses`, and
+  `redistribution_constraints` preserve the declared policy and its provenance.
+  The license reference can be an internal policy identifier or a terms URL.
+  Constraints are required descriptive text, including an explicit statement
+  when redistribution is prohibited or unrestricted.
+- At least one of `canonical_domain` and `provider` is required. These are source
+  locator declarations; construction does not verify ownership or contact them.
+  `cadence` is descriptive text such as `event_driven`, not a scheduler.
+- `enabled` is explicit. `active_from` and optional `active_until` define the
+  half-open effective window `[active_from, active_until)`. The end, if supplied,
+  must be strictly later than the start.
+- `retrieved_at` records when this policy version was obtained;
+  `available_to_model_at` cannot precede it. These knowledge timestamps are
+  independent of the effective window: a policy effective yesterday may only
+  become known today. It must not become visible in yesterday's replay.
+
+Both new contracts normalize timezone-aware timestamps to UTC while preserving
+their instants. Ordering therefore remains correct across daylight-saving clock
+changes, including repeated local hours.
+
+Known foundation follow-up: existing contracts retain their earlier direct
+datetime comparisons. A direct `EvidenceRecord` constructed with timestamps in
+the same named timezone during a repeated daylight-saving hour can accept model
+availability before retrieval in absolute time. Such a record can be appended
+but fails reconstruction after SQLite serializes its timestamps to UTC. Callers
+of the existing contracts should supply UTC timestamps until a separate
+foundation fix addresses their comparisons. The new envelope contract rejects
+this ordering; the existing contracts are unchanged by this addition.
+
+`SourceUse` distinguishes `raw_storage`, `internal_research`, and
+`redistribution`. Permissions must be an immutable tuple of unique enum values;
+the contract sorts them by value for deterministic serialization. An empty
+`allowed_uses` tuple means no uses are permitted. **No license class grants uses
+implicitly**, including `public_domain` and `synthetic`. Booleans must be actual
+Python booleans, and enum fields must be enum members rather than plain strings.
+
+`IngestionEnvelope` describes already-retrieved content before hashing or storage:
+
+- `evidence_id`, `source_id`, `source_version_id`, and the adapter-supplied
+  `document_family_id` identify the intended evidence record and source policy.
+- `adapter_name` and `adapter_version` preserve adapter provenance.
+- `title`, `raw_content`, `language`, `evidence_status`, and `metadata_json` carry
+  the document. Content must be nonblank UTF-8-encodable Python text; bytes and
+  unpaired surrogates are rejected. Text is preserved exactly, including Unicode
+  and line endings. Metadata must be a JSON string encoding an object; non-JSON
+  constants such as `NaN` and `Infinity` are rejected.
+- At least one of `canonical_url` and `provider_record_id` is required.
+- Publication, update, retrieval, and model-availability times use the existing
+  evidence ordering rules. All supplied timestamps must be timezone-aware.
+- `parent_evidence_id` and `lineage_relation` must be supplied together. Self
+  references are rejected, and a denied claim requires denial lineage, just as
+  for `EvidenceRecord`.
+- `requested_uses` explicitly declares the intended uses and must include
+  `SourceUse.RAW_STORAGE`, because the planned ingestion boundary persists raw
+  versions. It grants no permission and does not default to redistribution.
+
+These contracts perform local validation only. A disabled source, a deny-all
+policy, or a policy outside its effective window is still a valid audit object.
+The future registry/service must reject its use for ingestion, verify source and
+parent existence and identity, enforce supersession ordering, check the pinned
+policy's model availability at the ingestion cutoff, and evaluate the effective
+window at ingestion time rather than publication time. It must also ensure that
+the applicable policy permits every requested use before persisting raw content.
+Descriptive licensing constraints are not an executable policy checker.
+Hashing, deduplication, storage, and cross-record checks are not implemented by
+constructing an envelope.
+
+For example, with synthetic policy and document metadata only:
+
+```python
+from datetime import datetime, timedelta, timezone
+from causal_investment_engine import (
+    EvidenceStatus, IngestionEnvelope, LicenseClass, SourceDefinition,
+    SourceTier, SourceType, SourceUse,
+)
+
+t = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+source = SourceDefinition(
+    source_id="synthetic-ir",
+    source_version_id="synthetic-ir-policy-v1",
+    source_name="Synthetic Company IR",
+    source_tier=SourceTier.PRIMARY,
+    source_type=SourceType.COMPANY_IR,
+    is_primary=True,
+    license_class=LicenseClass.SYNTHETIC,
+    allowed_uses=(SourceUse.RAW_STORAGE, SourceUse.INTERNAL_RESEARCH),
+    license_reference="synthetic-policy-v1",
+    redistribution_constraints="Redistribution prohibited by this test policy.",
+    cadence="event_driven",
+    active_from=t,
+    retrieved_at=t,
+    available_to_model_at=t,
+    enabled=True,
+    canonical_domain="example.test",
+)
+envelope = IngestionEnvelope(
+    evidence_id="synthetic-evidence-1",
+    source_id=source.source_id,
+    source_version_id=source.source_version_id,
+    document_family_id="synthetic-ir:release-1",
+    evidence_status=EvidenceStatus.REPORTED,
+    title="Synthetic capacity release",
+    raw_content="Synthetic company reports an illustrative capacity expansion.",
+    first_published_at=t + timedelta(hours=1),
+    retrieved_at=t + timedelta(hours=1, minutes=1),
+    available_to_model_at=t + timedelta(hours=1, minutes=2),
+    adapter_name="synthetic-fixture",
+    adapter_version="1",
+    requested_uses=(SourceUse.RAW_STORAGE, SourceUse.INTERNAL_RESEARCH),
+    canonical_url="https://example.test/releases/1",
+)
+```
+
 ### `evidence_records`
 
 One immutable source version. It contains raw UTF-8 content, a verified SHA-256 hash, provenance, claim state, and time metadata.
