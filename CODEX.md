@@ -80,11 +80,11 @@ Status: **implemented**.
 
 Remaining foundation work should be limited to defects, migration hardening, concurrency tests, and a later PostgreSQL adapter if justified by scale.
 
-Known defect to address in a focused follow-up: older contracts compare aware
-datetimes directly and can misorder instants in a repeated daylight-saving hour.
-A direct `EvidenceRecord` can consequently fail its SQLite round trip. The new
-source and ingestion contracts normalize to UTC; see `docs/data_model.md` for
-the remaining foundation limitation.
+All timestamp-bearing contracts normalize aware datetimes to UTC before
+ordering or context comparisons, including repeated daylight-saving hours.
+Valid records retain their existing serialized hashes and SQLite representation.
+Existing audit rows are not rewritten; see `docs/data_model.md` for compatibility
+and handling of invalid records that older versions may have persisted.
 
 ### Workstream B — Event intelligence
 

@@ -44,6 +44,12 @@ A historical replay must only see information that the system could actually acc
 
 All analytical objects also preserve `generated_at`, `information_cutoff`, `model_version`, and `data_snapshot_id`.
 
+Contracts normalize timezone-aware datetimes to UTC before comparing them, so
+repeated daylight-saving hours cannot reverse timestamp order or conflate
+distinct instants. Valid records keep their existing stored hashes. See
+[timestamp compatibility](docs/data_model.md#timestamp-normalization-and-compatibility)
+for the treatment of records persisted by earlier versions.
+
 ### Append-only evidence
 
 Corrections and denials are new records. They never overwrite the earlier report. SQLite triggers enforce append-only behavior even if code bypasses the repository API.

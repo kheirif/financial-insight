@@ -120,21 +120,25 @@ def _require_parent_relation(
             raise ValueError(f"{parent_name} cannot reference the record itself")
 
 
-def _require_analysis_timestamps(
-    *, generated_at: datetime, information_cutoff: datetime
-) -> None:
-    _require_aware("generated_at", generated_at)
-    _require_aware("information_cutoff", information_cutoff)
-    if information_cutoff > generated_at:
-        raise ValueError("information_cutoff cannot be after generated_at")
-
-
 def _contract_datetime_utc(name: str, value: datetime) -> datetime:
     if not isinstance(value, datetime):
         raise ValueError(f"{name} must be a timezone-aware datetime")
     _require_aware(name, value)
     # Same-zone datetime comparisons ignore DST fold. Compare actual instants.
     return value.astimezone(timezone.utc)
+
+
+def _normalize_datetime_fields(record: object, *names: str) -> None:
+    for name in names:
+        object.__setattr__(
+            record, name, _contract_datetime_utc(name, getattr(record, name))
+        )
+
+
+def _normalize_analysis_timestamps(record: CausalEdge | Scenario | Forecast) -> None:
+    _normalize_datetime_fields(record, "generated_at", "information_cutoff")
+    if record.information_cutoff > record.generated_at:
+        raise ValueError("information_cutoff cannot be after generated_at")
 
 
 def _canonical_source_uses(
@@ -367,18 +371,15 @@ class EvidenceRecord:
             raise ValueError("content_hash must be the SHA-256 hash of raw_content")
         object.__setattr__(self, "content_hash", expected_hash)
 
-        for name, value in (
-            ("first_published_at", self.first_published_at),
-            ("retrieved_at", self.retrieved_at),
-            ("available_to_model_at", self.available_to_model_at),
-        ):
-            _require_aware(name, value)
+        _normalize_datetime_fields(
+            self, "first_published_at", "retrieved_at", "available_to_model_at"
+        )
         if self.retrieved_at < self.first_published_at:
             raise ValueError("retrieved_at cannot precede first_published_at")
         if self.available_to_model_at < self.retrieved_at:
             raise ValueError("available_to_model_at cannot precede retrieved_at")
         if self.last_updated_at is not None:
-            _require_aware("last_updated_at", self.last_updated_at)
+            _normalize_datetime_fields(self, "last_updated_at")
             if self.last_updated_at < self.first_published_at:
                 raise ValueError("last_updated_at cannot precede first_published_at")
             if self.last_updated_at > self.retrieved_at:
@@ -460,14 +461,13 @@ class Event:
         _require_unique_text_tuple("entities", self.entities)
         _require_unique_text_tuple("evidence_ids", self.evidence_ids)
         _require_unique_text_tuple("tags", self.tags, allow_empty=True)
-        _require_aware("first_published_at", self.first_published_at)
-        _require_aware("available_to_model_at", self.available_to_model_at)
+        _normalize_datetime_fields(self, "first_published_at", "available_to_model_at")
         if self.last_updated_at is not None:
-            _require_aware("last_updated_at", self.last_updated_at)
+            _normalize_datetime_fields(self, "last_updated_at")
             if self.last_updated_at < self.first_published_at:
                 raise ValueError("last_updated_at cannot precede first_published_at")
         if self.retrieved_at is not None:
-            _require_aware("retrieved_at", self.retrieved_at)
+            _normalize_datetime_fields(self, "retrieved_at")
             if self.retrieved_at < self.first_published_at:
                 raise ValueError("retrieved_at cannot precede first_published_at")
             if self.last_updated_at is not None and self.last_updated_at > self.retrieved_at:
@@ -547,10 +547,7 @@ class CausalEdge:
             raise ValueError("strength_std cannot be negative")
         _require_unique_text_tuple("evidence_ids", self.evidence_ids)
         _require_unique_text_tuple("falsifiers", self.falsifiers)
-        _require_analysis_timestamps(
-            generated_at=self.generated_at,
-            information_cutoff=self.information_cutoff,
-        )
+        _normalize_analysis_timestamps(self)
         _normalize_float_fields(
             self,
             "prior_probability",
@@ -593,10 +590,7 @@ class Scenario:
             raise ValueError("ordinal must be non-negative")
         _require_unique_text_tuple("assumptions", self.assumptions)
         _require_unique_text_tuple("evidence_ids", self.evidence_ids)
-        _require_analysis_timestamps(
-            generated_at=self.generated_at,
-            information_cutoff=self.information_cutoff,
-        )
+        _normalize_analysis_timestamps(self)
         _normalize_float_fields(self, "probability")
 
 
@@ -635,10 +629,7 @@ class Forecast:
             _require_text(name, value)
         if not isinstance(self.horizon, Horizon):
             raise ValueError("horizon must be a Horizon")
-        _require_analysis_timestamps(
-            generated_at=self.generated_at,
-            information_cutoff=self.information_cutoff,
-        )
+        _normalize_analysis_timestamps(self)
         _require_probability("scenario_probability", self.scenario_probability)
         _require_probability("confidence", self.confidence)
         _require_probability("priced_in_estimate", self.priced_in_estimate)

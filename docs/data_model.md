@@ -26,13 +26,43 @@ Causal edges, scenarios, and forecasts store:
 
 The repository rejects evidence unavailable at `information_cutoff`.
 
+### Timestamp normalization and compatibility
+
+All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
+`Scenario`, `Forecast`, `SourceDefinition`, and `IngestionEnvelope`) require
+timezone-aware datetime inputs and normalize them to UTC before ordering or
+context comparisons. Optional timestamps remain `None` when omitted. The four
+source timestamps retain their distinct meanings.
+
+This uses actual instants across daylight-saving transitions. For example, in a
+repeated hour, 01:45 at UTC-04:00 precedes 01:15 at UTC-05:00, despite the local
+clock labels. A valid publication/retrieval sequence across those times is
+accepted; model availability in the first occurrence cannot follow retrieval in
+the second. Identical local clock labels with different `fold` values also stay
+distinct when checking the context shared by a scenario set.
+
+The legacy contracts now expose UTC datetime values rather than retaining the
+caller's timezone representation. This preserves their instants and brings
+construction into agreement with the existing SQLite serializer. Record fields,
+JSON Schemas, UTC storage representation, and immutable hashes of valid records
+are unchanged. No migration is required; schema version 1 is unchanged.
+
+This fix does not rewrite audit history. Older code could persist records whose
+timestamps had invalid absolute ordering during a repeated hour, or scenario
+sets whose contexts differed by one hour. Invalid per-record chronology can
+still fail validation when read. A mismatched scenario set can still be read as
+individual rows, but retrying it as a set fails the shared-context check.
+Preserve any affected database for a separately designed audit/recovery process;
+the fix prevents new invalid records through the contracts rather than inferring
+replacement timestamps for existing rows.
+
 ## Main records
 
 ### Source and ingestion contracts (not yet persisted)
 
 `SourceDefinition` and `IngestionEnvelope` are frozen Python dataclasses exported
 from `causal_investment_engine`. They introduce no database tables or changes to
-the existing `EvidenceRecord` contract. Schema migration version 1 is unchanged.
+the existing `EvidenceRecord` fields. Schema migration version 1 is unchanged.
 The registry and ingestion service will need a forward-only migration when they
 persist these records and their links to evidence.
 
@@ -58,19 +88,6 @@ persist these records and their links to evidence.
   `available_to_model_at` cannot precede it. These knowledge timestamps are
   independent of the effective window: a policy effective yesterday may only
   become known today. It must not become visible in yesterday's replay.
-
-Both new contracts normalize timezone-aware timestamps to UTC while preserving
-their instants. Ordering therefore remains correct across daylight-saving clock
-changes, including repeated local hours.
-
-Known foundation follow-up: existing contracts retain their earlier direct
-datetime comparisons. A direct `EvidenceRecord` constructed with timestamps in
-the same named timezone during a repeated daylight-saving hour can accept model
-availability before retrieval in absolute time. Such a record can be appended
-but fails reconstruction after SQLite serializes its timestamps to UTC. Callers
-of the existing contracts should supply UTC timestamps until a separate
-foundation fix addresses their comparisons. The new envelope contract rejects
-this ordering; the existing contracts are unchanged by this addition.
 
 `SourceUse` distinguishes `raw_storage`, `internal_research`, and
 `redistribution`. Permissions must be an immutable tuple of unique enum values;

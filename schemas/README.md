@@ -8,6 +8,10 @@ does not fully express, including timestamp ordering, SHA-256 content validation
 scenario-set probability totals, and ordered numerical ranges. Treat successful
 JSON Schema validation as necessary but not sufficient before persistence.
 
+All Python contracts normalize timezone-aware datetime inputs to UTC before
+checking ordering or shared context. JSON Schema continues to accept datetime
+strings with explicit offsets; the stored UTC representation is unchanged.
+
 `source_definition.schema.json` and `ingestion_envelope.schema.json` describe the
 new contracts, which are not yet persisted. In addition to the checks above,
 Python validates effective-window ordering, policy observation timestamps,
