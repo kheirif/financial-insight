@@ -1,0 +1,397 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/sec_filing_metadata.schema.json",
+  "title": "Offline SEC Filing Adapter Metadata",
+  "description": "JSON metadata accepted by SECFilingAdapter.to_envelope. Raw UTF-8 text is a separate argument. This schema does not grant ingestion permission.",
+  "$comment": "Python also accepts aware datetime objects, enum members, and list/tuple requested uses. It validates exact integer types, normalized root/current identities, timestamp ordering, non-self parents, embedded JSON, and UTF-8 content. Enable format checks when validating JSON dates and timestamps. Defaults are annotations and are not inserted by JSON Schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_id",
+    "source_version_id",
+    "cik",
+    "accession_number",
+    "primary_document",
+    "form",
+    "title",
+    "evidence_status",
+    "first_published_at",
+    "retrieved_at",
+    "available_to_model_at",
+    "requested_uses"
+  ],
+  "properties": {
+    "source_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "source_version_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "cik": {
+      "description": "Positive CIK, normalized by Python to a ten-digit string. Booleans and Python floats are rejected.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999999
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "pattern": "^[0-9]{1,10}$",
+          "not": {
+            "anyOf": [
+              {
+                "pattern": "^0+$"
+              },
+              {
+                "pattern": "[^0-9]"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "accession_number": {
+      "$ref": "#/$defs/accession"
+    },
+    "primary_document": {
+      "$ref": "#/$defs/documentBasename"
+    },
+    "form": {
+      "enum": [
+        "10-K",
+        "10-Q",
+        "8-K",
+        "10-K/A",
+        "10-Q/A",
+        "8-K/A"
+      ]
+    },
+    "title": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "evidence_status": {
+      "enum": [
+        "rumor",
+        "reported",
+        "corroborated",
+        "confirmed",
+        "denied",
+        "superseded"
+      ]
+    },
+    "first_published_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "retrieved_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "available_to_model_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "requested_uses": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "raw_storage",
+          "internal_research",
+          "redistribution"
+        ]
+      },
+      "contains": {
+        "const": "raw_storage"
+      }
+    },
+    "last_updated_at": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/awareTimestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "language": {
+      "$ref": "#/$defs/nonblankText",
+      "default": "en"
+    },
+    "metadata_json": {
+      "description": "Exact provider-supplied JSON object string, nested as provider_metadata_json in generated metadata. Content keywords are annotations; Python validates the embedded JSON.",
+      "type": "string",
+      "minLength": 2,
+      "pattern": "\\S",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "object"
+      },
+      "default": "{}"
+    },
+    "document_version": {
+      "description": "Explicit observation version for this primary document; Python requires an integer and rejects booleans and floats.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "root_accession_number": {
+      "$ref": "#/$defs/accession",
+      "description": "Supply together with root_primary_document. For /A, must differ from the normalized current accession; for unamended forms, must match it. Python checks these comparisons. Explicit null is rejected."
+    },
+    "root_primary_document": {
+      "$ref": "#/$defs/documentBasename",
+      "description": "Supply together with root_accession_number. For unamended forms, must equal the current primary_document. Python checks equality. Explicit null is rejected."
+    },
+    "parent_evidence_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/nonblankText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "lineage_relation": {
+      "enum": [
+        "update",
+        "correction",
+        "denial",
+        "confirmation",
+        "supersession",
+        "refinement",
+        "translation",
+        "syndication",
+        null
+      ],
+      "default": null
+    },
+    "filing_date": {
+      "description": "SEC filing date, retained separately from publication and model availability.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "acceptance_datetime": {
+      "description": "Separately retained acceptance timestamp. Python requires it to be no later than retrieved_at; it never supplies publication or model availability implicitly.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/awareTimestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "dependentRequired": {
+    "root_accession_number": [
+      "root_primary_document"
+    ],
+    "root_primary_document": [
+      "root_accession_number"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "parent_evidence_id"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "lineage_relation": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "form": {
+            "enum": [
+              "10-K/A",
+              "10-Q/A",
+              "8-K/A"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "root_accession_number",
+          "root_primary_document",
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          },
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "form": {
+            "enum": [
+              "10-K",
+              "10-Q",
+              "8-K"
+            ]
+          },
+          "document_version": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parent_evidence_id": {
+            "type": "null"
+          },
+          "lineage_relation": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "document_version"
+        ],
+        "properties": {
+          "document_version": {
+            "minimum": 2
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          },
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_status": {
+            "const": "denied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          },
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_status": {
+            "const": "denied"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "nonblankText": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "awareTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "accession": {
+      "type": "string",
+      "pattern": "^([0-9]{10}-[0-9]{2}-[0-9]{6}|[0-9]{18})$",
+      "not": {
+        "pattern": "[^0-9-]"
+      }
+    },
+    "documentBasename": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "\\.\\."
+          },
+          {
+            "pattern": "[^A-Za-z0-9._-]"
+          }
+        ]
+      }
+    }
+  }
+}

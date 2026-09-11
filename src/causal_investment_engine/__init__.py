@@ -18,6 +18,7 @@ from .contracts import (
 )
 from .repository import IngestionPolicyError, SQLiteResearchRepository
 from .ingestion import IngestionService
+from .sec_filings import SECFilingAdapter
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -43,6 +44,7 @@ __all__ = [
     "NewsProviderIngestionAdapter",
     "RegulatorIngestionAdapter",
     "SECIngestionAdapter",
+    "SECFilingAdapter",
     "Scenario",
     "SourceDefinition",
     "SourceTier",

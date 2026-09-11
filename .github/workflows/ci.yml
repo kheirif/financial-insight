@@ -44,3 +44,8 @@ jobs:
 
       - name: Run point-in-time example
         run: python examples/point_in_time_repository.py
+
+      - name: Run offline ingestion examples
+        run: |
+          python examples/deterministic_ingestion.py
+          python examples/sec_filing_ingestion.py

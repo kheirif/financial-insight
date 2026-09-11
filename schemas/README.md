@@ -1,7 +1,8 @@
 # Contract schemas
 
-These JSON Schemas mirror the public Python contracts in
-`src/causal_investment_engine/contracts.py`.
+These JSON Schemas describe the public Python contracts in
+`src/causal_investment_engine/contracts.py` and explicitly documented adapter
+metadata inputs.
 
 The Python dataclasses apply additional cross-field checks that JSON Schema alone
 does not fully express, including timestamp ordering, SHA-256 content validation,
@@ -25,3 +26,20 @@ validates source-policy lineage and model availability. `IngestionService` check
 persisted source and evidence references, active windows, and explicit requested
 uses before storage. Neither schema nor contract construction grants ingestion
 permission; descriptive license terms are retained, not interpreted automatically.
+
+`sec_filing_metadata.schema.json` describes the JSON metadata input to
+`SECFilingAdapter.to_envelope`, with raw content passed separately. It rejects
+unknown keys and describes supported forms, CIK/accession/document shapes,
+explicit requested uses, and amendment/version-dependent lineage requirements.
+Python inputs may also use aware `datetime` objects, enum members, and tuples
+for requested uses. Enable format validation for JSON dates and timestamps.
+
+The adapter performs additional checks that the schema cannot express, including
+normalized root/current identity comparisons, timestamp ordering, non-self
+parent IDs, exact Python integer types, UTF-8 content, and embedded provider JSON.
+Optional root fields must be supplied together as non-null strings; omitted
+roots default to the current filing only for unamended forms. See the
+[complete adapter metadata specification](../docs/sec_filing_adapter.md).
+This schema introduces no persistent columns, migration, or changes to the
+existing domain-contract schemas; generated SEC metadata fits within the
+existing envelope's `metadata_json` field.

@@ -34,6 +34,15 @@ provenance and duplicate input IDs without changing existing evidence records.
 Adapter interfaces cover SEC, company IR, regulator/government, and news sources;
 no external provider connector is implemented.
 
+### Offline SEC filing adapter — implemented
+
+`SECFilingAdapter` normalizes supplied primary 10-K, 10-Q, and 8-K documents and
+their amendments into ingestion envelopes. It assigns deterministic document and
+family identifiers, preserves explicit observation times, and requires explicit
+amendment lineage. The accepted metadata format and scope are documented in
+`docs/sec_filing_adapter.md`; `examples/sec_filing_ingestion.py` exercises the
+complete path with synthetic content. No retrieval or content parser is added.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -161,9 +170,11 @@ retries do not write new content or grant new permissions. The lower-level
 `append_evidence` API remains available for foundation clients and does not check
 source policy.
 
-Next work should implement a concrete offline adapter using synthetic fixtures,
-then article-family and syndication clustering. External retrieval requires its
-own scoped change; do not add provider calls to the completed boundary ticket.
+The first concrete offline adapter, `SECFilingAdapter`, is implemented using
+synthetic fixtures. Next work should add article-family and syndication
+clustering. Company IR, regulator, and news adapters remain future work. External
+retrieval requires its own scoped change; do not add provider calls to the
+completed boundary or offline SEC adapter tickets.
 
 ## Definition of done for the first usable release
 

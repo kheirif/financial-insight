@@ -43,15 +43,16 @@ Status: **in progress**. Source/ingestion contracts and append-only source regis
 persistence with point-in-time queries are implemented. The deterministic
 ingestion service now enforces explicit uses and policy validity at retrieval
 and model availability, persisting immutable adapter/policy provenance with
-evidence. Offline adapter interfaces are implemented; concrete adapters and
-article-family clustering remain. Contract construction and source registration
-alone do not ingest evidence.
+evidence. Offline adapter interfaces and a concrete primary SEC filing adapter
+are implemented, including explicit amendments and synthetic end-to-end tests.
+Other source adapters and article-family clustering remain. Contract
+construction and source registration alone do not ingest evidence.
 
 Deliverables:
 
 - source registry with trust, licensing, and permitted-use metadata;
 - deterministic ingestion boundary;
-- SEC filing adapter;
+- offline SEC filing adapter for primary 10-K, 10-Q, 8-K, and /A documents (implemented);
 - regulator/government source adapters;
 - company IR adapter;
 - licensed or permitted news adapter;

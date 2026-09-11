@@ -267,8 +267,13 @@ Each declares read-only `source_type`, `adapter_name`, and `adapter_version`, pl
 `to_envelope(raw_content, *, metadata) -> IngestionEnvelope`. Implementations
 must document their metadata format, preserve content and observed timestamps,
 and supply stable identifiers. Runtime protocol checks inspect structure only;
-they do not validate source categories or authorize ingestion. This change adds
-interfaces and synthetic fixtures, with no concrete provider connector.
+they do not validate source categories or authorize ingestion. The concrete
+`SECFilingAdapter` now implements offline normalization for primary 10-K, 10-Q,
+8-K, and /A documents. Its [metadata contract](sec_filing_adapter.md) defines
+stable identities, explicit amendment links, and separately retained SEC dates.
+It uses existing envelope fields and `metadata_json`; no new persistence fields,
+migration, or changes to existing domain-contract fields are required. External
+provider retrieval remains outside these adapters.
 
 For example, with synthetic policy and document metadata only:
 

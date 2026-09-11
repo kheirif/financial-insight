@@ -30,7 +30,10 @@ with licensing/use declarations, supersession lineage, and point-in-time queries
 `IngestionService` accepts an `IngestionEnvelope`, checks the pinned policy and
 explicit uses, and atomically persists evidence plus adapter/licensing provenance.
 Exact duplicates return a canonical evidence ID; corrections retain lineage.
-Adapter interfaces are available, with no external connectors. See [the registry
+The offline `SECFilingAdapter` normalizes supplied primary 10-K, 10-Q, and 8-K
+documents and their amendments using explicit timestamps and lineage. See its
+[metadata contract and example](docs/sec_filing_adapter.md). Adapter interfaces
+also cover company IR, regulator, and news sources. See [the registry
 API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
 ## Design principles
@@ -83,6 +86,7 @@ src/causal_investment_engine/           Python package
   contracts.py                          Immutable domain contracts
   ingestion.py                          Deterministic source-policy boundary
   adapters.py                           Offline adapter interfaces
+  sec_filings.py                        Concrete offline SEC filing adapter
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -106,6 +110,7 @@ Run the example:
 ```bash
 python examples/point_in_time_repository.py
 python examples/deterministic_ingestion.py
+python examples/sec_filing_ingestion.py
 ```
 
 ## Minimal usage
@@ -169,8 +174,8 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Concrete offline adapters using the source registry and ingestion boundary.
-2. Article-family clustering and source-version tracking.
+1. Article-family clustering and syndication tracking.
+2. Additional offline company IR, regulator, and news adapters.
 3. Structured claim extraction with human labels and schema validation.
 4. Entity resolution against the semiconductor ontology.
 5. Temporal causal graph and edge-review workflow.
