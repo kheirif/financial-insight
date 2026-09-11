@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import fields
 from pathlib import Path
 import sqlite3
@@ -18,6 +19,7 @@ from causal_investment_engine.repository import SQLiteResearchRepository, migrat
 from causal_investment_engine.repository.migrations import apply_migrations
 
 from factories import (
+    append_legacy_evidence,
     make_edge,
     make_evidence,
     make_event,
@@ -81,6 +83,10 @@ def schema_snapshot(connection: sqlite3.Connection) -> dict[str, tuple[object, .
 
 class SourceRegistryMigrationTests(unittest.TestCase):
     def setUp(self) -> None:
+        # These fixtures exercise the v1-to-v2 upgrade independently of later migrations.
+        migration_patch = patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:2])
+        migration_patch.start()
+        self.addCleanup(migration_patch.stop)
         self.connection = sqlite3.connect(":memory:")
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.addCleanup(self.connection.close)
@@ -156,13 +162,16 @@ class SourceRegistryMigrationTests(unittest.TestCase):
             database = Path(directory) / "version-one.sqlite3"
             with patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:1]):
                 with SQLiteResearchRepository(database) as repo:
-                    repo.append_evidence(make_evidence("evidence-1"))
-                    repo.append_evidence(make_evidence(
-                        "evidence-2",
-                        available_at=timestamp(2),
-                        parent_evidence_id="evidence-1",
-                        relation=LineageRelation.CORRECTION,
-                    ))
+                    append_legacy_evidence(repo, make_evidence("evidence-1"))
+                    append_legacy_evidence(
+                        repo,
+                        make_evidence(
+                            "evidence-2",
+                            available_at=timestamp(2),
+                            parent_evidence_id="evidence-1",
+                            relation=LineageRelation.CORRECTION,
+                        ),
+                    )
                     repo.append_event(make_event("event-1", ("evidence-1",)))
                     repo.append_event(make_event(
                         "event-2", ("evidence-2",), available_at=timestamp(2, 13),
@@ -173,7 +182,7 @@ class SourceRegistryMigrationTests(unittest.TestCase):
                     repo.append_scenario_set(make_scenarios())
                     repo.append_forecast(make_forecast())
                     self.assertEqual(repo.schema_version, 1)
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection:
                 original_schema = schema_snapshot(connection)
                 original_rows = {
                     name: connection.execute(
@@ -190,7 +199,7 @@ class SourceRegistryMigrationTests(unittest.TestCase):
                 self.assertEqual(len(repo.list_causal_edges()), 1)
                 self.assertEqual(len(repo.list_scenarios()), 3)
                 self.assertEqual(len(repo.list_forecasts()), 1)
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection:
                 upgraded_schema = schema_snapshot(connection)
                 self.assertEqual(
                     {name: upgraded_schema[name] for name in original_schema},

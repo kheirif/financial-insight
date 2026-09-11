@@ -13,6 +13,12 @@ from causal_investment_engine.contracts import (
     Scenario,
     SourceTier,
 )
+from causal_investment_engine.repository import SQLiteResearchRepository
+from causal_investment_engine.repository.serialization import (
+    encode_datetime,
+    encode_optional_datetime,
+    immutable_record_hash,
+)
 
 
 UTC = timezone.utc
@@ -52,6 +58,64 @@ def make_evidence(
         parent_evidence_id=parent_evidence_id,
         lineage_relation=relation,
     )
+
+
+def append_legacy_evidence(
+    repo: SQLiteResearchRepository, record: EvidenceRecord
+) -> None:
+    """Seed upgrade fixtures with the unchanged version-1 evidence table shape.
+
+    Current append APIs may require newer tables. This frozen fixture writer
+    avoids teaching production code to operate against obsolete schemas.
+    """
+    with repo._connection:
+        repo._connection.execute(
+            """
+            INSERT INTO evidence_records(
+                evidence_id, document_family_id, source_name, source_tier,
+                evidence_status, title, raw_content, content_hash,
+                first_published_at, last_updated_at, retrieved_at,
+                available_to_model_at, canonical_url, provider_record_id,
+                language, metadata_json, record_hash, inserted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                record.evidence_id,
+                record.document_family_id,
+                record.source_name,
+                record.source_tier.value,
+                record.evidence_status.value,
+                record.title,
+                record.raw_content,
+                record.content_hash,
+                encode_datetime(record.first_published_at),
+                encode_optional_datetime(record.last_updated_at),
+                encode_datetime(record.retrieved_at),
+                encode_datetime(record.available_to_model_at),
+                record.canonical_url,
+                record.provider_record_id,
+                record.language,
+                record.metadata_json,
+                immutable_record_hash(record),
+                encode_datetime(record.available_to_model_at),
+            ),
+        )
+        if record.parent_evidence_id is not None:
+            assert record.lineage_relation is not None
+            repo._connection.execute(
+                """
+                INSERT INTO evidence_lineage(
+                    child_evidence_id, parent_evidence_id, relation,
+                    available_to_model_at
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    record.evidence_id,
+                    record.parent_evidence_id,
+                    record.lineage_relation.value,
+                    encode_datetime(record.available_to_model_at),
+                ),
+            )
 
 
 def make_event(

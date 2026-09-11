@@ -15,6 +15,7 @@ from ..contracts import (
     Event,
     Forecast,
     Horizon,
+    IngestionEnvelope,
     LicenseClass,
     LineageRelation,
     Scenario,
@@ -26,6 +27,7 @@ from ..contracts import (
 )
 from .errors import (
     ImmutableRecordConflict,
+    IngestionPolicyError,
     PointInTimeIntegrityError,
     ReferentialIntegrityError,
 )
@@ -113,7 +115,7 @@ class SQLiteResearchRepository:
         )
 
     @contextmanager
-    def _source_write_transaction(self) -> Iterator[None]:
+    def _write_transaction(self) -> Iterator[None]:
         if not self._connection.in_transaction:
             # Acquire the writer lock before checking IDs or the current tail,
             # so concurrent retries and revisions see the committed winner.
@@ -122,15 +124,15 @@ class SQLiteResearchRepository:
                 yield
             return
 
-        # A registry append must not commit or discard a caller's pending work.
-        self._connection.execute("SAVEPOINT append_source_definition")
+        # Nested appends must not commit or discard a caller's pending work.
+        self._connection.execute("SAVEPOINT append_record")
         try:
             yield
-            self._connection.execute("RELEASE SAVEPOINT append_source_definition")
+            self._connection.execute("RELEASE SAVEPOINT append_record")
         except BaseException:
             if self._connection.in_transaction:
-                self._connection.execute("ROLLBACK TO SAVEPOINT append_source_definition")
-                self._connection.execute("RELEASE SAVEPOINT append_source_definition")
+                self._connection.execute("ROLLBACK TO SAVEPOINT append_record")
+                self._connection.execute("RELEASE SAVEPOINT append_record")
             raise
 
     def append_source_definition(self, record: SourceDefinition) -> AppendResult:
@@ -143,7 +145,7 @@ class SQLiteResearchRepository:
         if not isinstance(record, SourceDefinition):
             raise ValueError("record must be a SourceDefinition")
         record_hash = immutable_record_hash(record)
-        with self._source_write_transaction():
+        with self._write_transaction():
             result = self._idempotent_or_conflict(
                 record_id=record.source_version_id,
                 record_hash=record_hash,
@@ -343,6 +345,229 @@ class SQLiteResearchRepository:
             for row in self._connection.execute(query, tuple(params)).fetchall()
         )
 
+    def _ingestion_source(self, envelope: IngestionEnvelope) -> SourceDefinition:
+        source = self.get_source_version(envelope.source_version_id)
+        if source is None or source.source_id != envelope.source_id:
+            raise ReferentialIntegrityError(
+                "ingestion requires a registered policy version for the stated source"
+            )
+        if source.available_to_model_at > envelope.retrieved_at:
+            raise PointInTimeIntegrityError(
+                "source policy was unavailable when the content was retrieved"
+            )
+        for instant in (envelope.retrieved_at, envelope.available_to_model_at):
+            latest = self.get_source_definition(envelope.source_id, as_of=instant)
+            if latest is None or latest.source_version_id != source.source_version_id:
+                raise IngestionPolicyError(
+                    "pinned policy must be latest at retrieval and model availability"
+                )
+            if not source.enabled:
+                raise IngestionPolicyError("source is disabled")
+            if instant < source.active_from or (
+                source.active_until is not None and instant >= source.active_until
+            ):
+                raise IngestionPolicyError(
+                    "retrieval and model availability must lie within the source active window"
+                )
+        if not set(envelope.requested_uses).issubset(source.allowed_uses):
+            raise IngestionPolicyError("source policy does not allow every requested use")
+        return source
+
+    def _validate_ingestion_lineage(self, envelope: IngestionEnvelope) -> None:
+        if envelope.parent_evidence_id is not None:
+            parent = self.get_evidence(envelope.parent_evidence_id)
+            if parent is None or parent.document_family_id != envelope.document_family_id:
+                raise ReferentialIntegrityError(
+                    "ingestion parent must be canonical evidence in the same document family"
+                )
+            parent_envelope = self.get_ingestion_envelope(parent.evidence_id)
+            if parent_envelope is None:
+                raise ImmutableRecordConflict(
+                    "legacy evidence cannot acquire ingestion provenance retroactively"
+                )
+            if parent_envelope.source_id != envelope.source_id:
+                raise ReferentialIntegrityError("ingestion lineage must stay within one source")
+            if parent.retrieved_at > envelope.retrieved_at or (
+                parent.available_to_model_at > envelope.available_to_model_at
+            ):
+                raise PointInTimeIntegrityError(
+                    "ingested evidence cannot precede its parent's retrieval or availability"
+                )
+
+        family = self._connection.execute(
+            """
+            SELECT i.source_id FROM evidence_records AS e
+            LEFT JOIN ingestion_records AS i
+                ON i.requested_evidence_id = e.evidence_id
+                AND i.canonical_evidence_id = e.evidence_id
+            WHERE e.document_family_id = ?
+            """,
+            (envelope.document_family_id,),
+        ).fetchall()
+        if any(row["source_id"] is None for row in family):
+            raise ImmutableRecordConflict(
+                "legacy document families cannot acquire ingestion provenance retroactively"
+            )
+        if any(str(row["source_id"]) != envelope.source_id for row in family):
+            raise ReferentialIntegrityError("a document family must belong to one source")
+        if family and envelope.parent_evidence_id is None:
+            raise ImmutableRecordConflict(
+                "changed content in an existing document family requires an explicit parent"
+            )
+
+    def append_ingestion(self, envelope: IngestionEnvelope) -> AppendResult:
+        """Atomically check source policy, append evidence, and retain provenance.
+
+        Every accepted input ID, including duplicate aliases, is immutable.
+        Exact retries return the previous result without a new permission grant.
+        New inputs require one policy valid at retrieval and model availability.
+        """
+        if not isinstance(envelope, IngestionEnvelope):
+            raise ValueError("envelope must be an IngestionEnvelope")
+        envelope_hash = immutable_record_hash(envelope)
+        with self._write_transaction():
+            prior = self._connection.execute(
+                """
+                SELECT canonical_evidence_id, envelope_hash FROM ingestion_records
+                WHERE requested_evidence_id = ?
+                """,
+                (envelope.evidence_id,),
+            ).fetchone()
+            if prior is not None:
+                if str(prior["envelope_hash"]) != envelope_hash:
+                    raise ImmutableRecordConflict(
+                        "ingestion evidence ID already has a different immutable envelope"
+                    )
+                canonical_id = str(prior["canonical_evidence_id"])
+                return AppendResult(
+                    record_id=canonical_id,
+                    inserted=False,
+                    duplicate_of=(
+                        canonical_id if canonical_id != envelope.evidence_id else None
+                    ),
+                )
+
+            source = self._ingestion_source(envelope)
+            if self.get_evidence(envelope.evidence_id) is not None:
+                raise ImmutableRecordConflict(
+                    "existing evidence cannot acquire ingestion provenance retroactively"
+                )
+            content_hash = EvidenceRecord.sha256(envelope.raw_content)
+            duplicate = self._connection.execute(
+                """
+                SELECT evidence_id FROM evidence_records
+                WHERE document_family_id = ? AND content_hash = ?
+                """,
+                (envelope.document_family_id, content_hash),
+            ).fetchone()
+            if duplicate is not None:
+                canonical_id = str(duplicate["evidence_id"])
+                canonical = self.get_ingestion_envelope(canonical_id)
+                if canonical is None or replace(
+                    canonical, evidence_id=envelope.evidence_id
+                ) != envelope:
+                    raise ImmutableRecordConflict(
+                        "the same document-family/content hash has different ingestion provenance"
+                    )
+            else:
+                self._validate_ingestion_lineage(envelope)
+
+            evidence = EvidenceRecord(
+                evidence_id=envelope.evidence_id,
+                document_family_id=envelope.document_family_id,
+                source_name=source.source_name,
+                source_tier=source.source_tier,
+                evidence_status=envelope.evidence_status,
+                title=envelope.title,
+                raw_content=envelope.raw_content,
+                content_hash=content_hash,
+                first_published_at=envelope.first_published_at,
+                last_updated_at=envelope.last_updated_at,
+                retrieved_at=envelope.retrieved_at,
+                available_to_model_at=envelope.available_to_model_at,
+                canonical_url=envelope.canonical_url,
+                provider_record_id=envelope.provider_record_id,
+                parent_evidence_id=envelope.parent_evidence_id,
+                lineage_relation=envelope.lineage_relation,
+                language=envelope.language,
+                metadata_json=envelope.metadata_json,
+            )
+            result = self.append_evidence(evidence)
+            self._connection.execute(
+                """
+                INSERT INTO ingestion_records(
+                    requested_evidence_id, canonical_evidence_id,
+                    source_id, source_version_id, adapter_name, adapter_version,
+                    requested_uses_json, envelope_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    envelope.evidence_id,
+                    result.record_id,
+                    envelope.source_id,
+                    envelope.source_version_id,
+                    envelope.adapter_name,
+                    envelope.adapter_version,
+                    encode_string_tuple(tuple(use.value for use in envelope.requested_uses)),
+                    envelope_hash,
+                    self._inserted_at(),
+                ),
+            )
+            return result
+
+    def get_ingestion_envelope(
+        self, requested_evidence_id: str, *, as_of: datetime | None = None
+    ) -> IngestionEnvelope | None:
+        """Reconstruct an accepted input, including its original duplicate alias.
+
+        Visibility follows the canonical evidence's model availability. Legacy
+        evidence without an ingestion record returns None.
+        """
+        cutoff = self._validate_source_query(
+            "requested_evidence_id", requested_evidence_id, as_of
+        )
+        query = """
+            SELECT i.* FROM ingestion_records AS i
+            JOIN evidence_records AS e ON e.evidence_id = i.canonical_evidence_id
+            WHERE i.requested_evidence_id = ?
+        """
+        params: list[object] = [requested_evidence_id]
+        if cutoff is not None:
+            query += " AND e.available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        if row is None:
+            return None
+        evidence = self.get_evidence(str(row["canonical_evidence_id"]))
+        assert evidence is not None
+        envelope = IngestionEnvelope(
+            evidence_id=requested_evidence_id,
+            source_id=str(row["source_id"]),
+            source_version_id=str(row["source_version_id"]),
+            document_family_id=evidence.document_family_id,
+            evidence_status=evidence.evidence_status,
+            title=evidence.title,
+            raw_content=evidence.raw_content,
+            first_published_at=evidence.first_published_at,
+            last_updated_at=evidence.last_updated_at,
+            retrieved_at=evidence.retrieved_at,
+            available_to_model_at=evidence.available_to_model_at,
+            adapter_name=str(row["adapter_name"]),
+            adapter_version=str(row["adapter_version"]),
+            requested_uses=tuple(
+                SourceUse(value) for value in decode_string_tuple(row["requested_uses_json"])
+            ),
+            canonical_url=evidence.canonical_url,
+            provider_record_id=evidence.provider_record_id,
+            parent_evidence_id=evidence.parent_evidence_id,
+            lineage_relation=evidence.lineage_relation,
+            language=evidence.language,
+            metadata_json=evidence.metadata_json,
+        )
+        if immutable_record_hash(envelope) != str(row["envelope_hash"]):
+            raise ImmutableRecordConflict("stored ingestion provenance does not match its evidence")
+        return envelope
+
     def _visible_evidence_rows(
         self, evidence_ids: Sequence[str], cutoff: datetime
     ) -> dict[str, sqlite3.Row]:
@@ -391,7 +616,20 @@ class SQLiteResearchRepository:
 
     def append_evidence(self, record: EvidenceRecord) -> AppendResult:
         record_hash = immutable_record_hash(record)
-        with self._connection:
+        with self._write_transaction():
+            # Aliases reserve IDs even on a dedupe path that returns without
+            # reaching the database insertion guards.
+            alias = self._connection.execute(
+                """
+                SELECT 1 FROM ingestion_records
+                WHERE requested_evidence_id = ? AND canonical_evidence_id <> ?
+                """,
+                (record.evidence_id, record.evidence_id),
+            ).fetchone()
+            if alias is not None:
+                raise ImmutableRecordConflict(
+                    "evidence ID is already bound to a canonical ingestion duplicate"
+                )
             existing = self._existing_hash(
                 "evidence_records", "evidence_id", record.evidence_id
             )

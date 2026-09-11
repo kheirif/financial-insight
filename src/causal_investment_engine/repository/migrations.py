@@ -391,6 +391,128 @@ _SOURCE_REGISTRY_STATEMENTS = (
 ) + _immutable_triggers("source_definitions")
 
 
+_INGESTION_STATEMENTS = (
+    """
+    CREATE TABLE ingestion_records (
+        requested_evidence_id TEXT NOT NULL PRIMARY KEY,
+        canonical_evidence_id TEXT NOT NULL
+            REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        source_id TEXT NOT NULL,
+        source_version_id TEXT NOT NULL,
+        adapter_name TEXT NOT NULL,
+        adapter_version TEXT NOT NULL,
+        requested_uses_json TEXT NOT NULL,
+        envelope_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        FOREIGN KEY (source_id, source_version_id)
+            REFERENCES source_definitions(source_id, source_version_id)
+            ON DELETE RESTRICT
+    )
+    """,
+    """
+    CREATE INDEX idx_ingestion_canonical_evidence
+        ON ingestion_records(canonical_evidence_id)
+    """,
+    """
+    CREATE INDEX idx_ingestion_source_version
+        ON ingestion_records(source_id, source_version_id)
+    """,
+    """
+    CREATE TRIGGER ingestion_records_reject_conflicting_insert
+    BEFORE INSERT ON ingestion_records
+    WHEN EXISTS (
+        SELECT 1 FROM ingestion_records
+        WHERE requested_evidence_id = NEW.requested_evidence_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'ingestion_records is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER ingestion_records_require_references
+    BEFORE INSERT ON ingestion_records
+    WHEN NOT EXISTS (
+        SELECT 1 FROM evidence_records
+        WHERE evidence_id = NEW.canonical_evidence_id
+    ) OR NOT EXISTS (
+        SELECT 1 FROM source_definitions
+        WHERE source_id = NEW.source_id
+          AND source_version_id = NEW.source_version_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'ingestion evidence and source must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER ingestion_records_reject_alias_evidence_collision
+    BEFORE INSERT ON ingestion_records
+    WHEN NEW.requested_evidence_id <> NEW.canonical_evidence_id AND EXISTS (
+        SELECT 1 FROM evidence_records
+        WHERE evidence_id = NEW.requested_evidence_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'ingestion alias cannot replace an evidence identifier');
+    END
+    """,
+    """
+    CREATE TRIGGER ingestion_records_require_canonical_provenance
+    BEFORE INSERT ON ingestion_records
+    WHEN NEW.requested_evidence_id <> NEW.canonical_evidence_id AND NOT EXISTS (
+        SELECT 1 FROM ingestion_records
+        WHERE requested_evidence_id = NEW.canonical_evidence_id
+          AND canonical_evidence_id = NEW.canonical_evidence_id
+          AND source_id = NEW.source_id
+          AND source_version_id = NEW.source_version_id
+          AND adapter_name = NEW.adapter_name
+          AND adapter_version = NEW.adapter_version
+          AND requested_uses_json = NEW.requested_uses_json
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'ingestion alias requires matching canonical provenance');
+    END
+    """,
+    """
+    CREATE TRIGGER evidence_records_reject_conflicting_insert
+    BEFORE INSERT ON evidence_records
+    WHEN EXISTS (
+        SELECT 1 FROM evidence_records
+        WHERE evidence_id = NEW.evidence_id
+           OR (document_family_id = NEW.document_family_id
+               AND content_hash = NEW.content_hash)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'evidence_records is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER evidence_records_reject_ingestion_alias
+    BEFORE INSERT ON evidence_records
+    WHEN EXISTS (
+        SELECT 1 FROM ingestion_records
+        WHERE requested_evidence_id = NEW.evidence_id
+          AND requested_evidence_id <> canonical_evidence_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'evidence identifier is reserved by an ingestion alias');
+    END
+    """,
+    """
+    CREATE TRIGGER evidence_lineage_reject_conflicting_insert
+    BEFORE INSERT ON evidence_lineage
+    WHEN EXISTS (
+        SELECT 1 FROM evidence_lineage
+        WHERE child_evidence_id = NEW.child_evidence_id
+    ) OR EXISTS (
+        SELECT 1 FROM ingestion_records
+        WHERE canonical_evidence_id = NEW.child_evidence_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'evidence_lineage is append-only: conflicting insert');
+    END
+    """,
+) + _immutable_triggers("ingestion_records")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -406,6 +528,11 @@ MIGRATIONS = (
         version=2,
         name="source_registry",
         statements=_SOURCE_REGISTRY_STATEMENTS,
+    ),
+    Migration(
+        version=3,
+        name="deterministic_ingestion",
+        statements=_INGESTION_STATEMENTS,
     ),
 )
 

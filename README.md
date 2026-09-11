@@ -27,8 +27,10 @@ The project remains a research and engineering prototype. It has not established
 
 The source registry now persists immutable `SourceDefinition` policy versions
 with licensing/use declarations, supersession lineage, and point-in-time queries.
-`IngestionEnvelope` carries adapter provenance and validated timestamps.
-Ingestion and permission enforcement remain to be implemented. See [the registry
+`IngestionService` accepts an `IngestionEnvelope`, checks the pinned policy and
+explicit uses, and atomically persists evidence plus adapter/licensing provenance.
+Exact duplicates return a canonical evidence ID; corrections retain lineage.
+Adapter interfaces are available, with no external connectors. See [the registry
 API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
 ## Design principles
@@ -79,6 +81,8 @@ examples/                               Illustrative event and repository usage
 schemas/                                JSON Schemas for public contracts
 src/causal_investment_engine/           Python package
   contracts.py                          Immutable domain contracts
+  ingestion.py                          Deterministic source-policy boundary
+  adapters.py                           Offline adapter interfaces
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -101,9 +105,14 @@ Run the example:
 
 ```bash
 python examples/point_in_time_repository.py
+python examples/deterministic_ingestion.py
 ```
 
 ## Minimal usage
+
+This example uses the lower-level evidence ledger API. For source ingestion with
+permission checks, use `IngestionService`; see the
+[synthetic ingestion example](examples/deterministic_ingestion.py).
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -149,6 +158,8 @@ The repository rejects:
 - denied claims without explicit denial lineage;
 - records that reuse an identifier with a different immutable payload;
 - competing source-policy roots, branched supersessions, and invalid source lineage;
+- stale, disabled, inactive, or insufficiently permissive policies at ingestion;
+- ingestion duplicates with conflicting adapter, licensing, or timestamp provenance;
 - event, edge, scenario, or forecast references to unknown evidence;
 - references to evidence unavailable at the stated information cutoff;
 - forecasts that reference an inconsistent or future scenario;
@@ -158,7 +169,7 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Deterministic ingestion and adapter interfaces using the persisted source registry.
+1. Concrete offline adapters using the source registry and ingestion boundary.
 2. Article-family clustering and source-version tracking.
 3. Structured claim extraction with human labels and schema validation.
 4. Entity resolution against the semiconductor ontology.

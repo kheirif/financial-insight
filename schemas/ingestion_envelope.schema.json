@@ -58,7 +58,7 @@
       "pattern": "\\S"
     },
     "raw_content": {
-      "description": "Original text without normalization. Python verifies UTF-8 encodability; a future ingestion service computes the content hash.",
+      "description": "Original text without normalization. Python verifies UTF-8 encodability; the ingestion service computes the content hash after source-policy checks.",
       "type": "string",
       "minLength": 1,
       "pattern": "\\S"

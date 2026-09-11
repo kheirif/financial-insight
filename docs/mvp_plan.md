@@ -41,8 +41,11 @@ Delivered:
 
 Status: **in progress**. Source/ingestion contracts and append-only source registry
 persistence with point-in-time queries are implemented. The deterministic
-ingestion service and adapter interfaces are next. Neither contract construction
-nor source registration enforces ingestion permissions or persists evidence.
+ingestion service now enforces explicit uses and policy validity at retrieval
+and model availability, persisting immutable adapter/policy provenance with
+evidence. Offline adapter interfaces are implemented; concrete adapters and
+article-family clustering remain. Contract construction and source registration
+alone do not ingest evidence.
 
 Deliverables:
 

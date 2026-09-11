@@ -64,9 +64,10 @@ replacement timestamps for existing rows.
 `SourceDefinition` and `IngestionEnvelope` are frozen Python dataclasses exported
 from `causal_investment_engine`. Migration 2 persists source definitions in
 `source_definitions`, including all licensing and provenance fields, a canonical
-record hash, and an insertion timestamp. `IngestionEnvelope` remains an in-memory
-contract. No existing `EvidenceRecord` fields or evidence rows change, and source
-policies are not yet linked to persisted evidence by an ingestion service.
+record hash, and an insertion timestamp. Migration 3 links accepted
+`IngestionEnvelope` inputs to their canonical evidence, source-policy version,
+adapter provenance, and requested uses in `ingestion_records`. Existing
+`EvidenceRecord` fields, hashes, JSON Schemas, and evidence rows are unchanged.
 
 `SourceDefinition` describes one source-policy version:
 
@@ -162,17 +163,112 @@ license terms or substitute for constructing a validated `SourceDefinition`.
   references are rejected, and a denied claim requires denial lineage, just as
   for `EvidenceRecord`.
 - `requested_uses` explicitly declares the intended uses and must include
-  `SourceUse.RAW_STORAGE`, because the planned ingestion boundary persists raw
+  `SourceUse.RAW_STORAGE`, because the ingestion boundary persists raw
   versions. It grants no permission and does not default to redistribution.
 
-Contract construction performs local validation only. The registry verifies
-source-policy lineage when appending, but an envelope's source and parent
-evidence references are not yet checked against persisted records. The future
-ingestion service must check the pinned policy's availability and applicability,
-reject disabled/out-of-window sources, and verify that every requested use is
-permitted before storing raw content. Descriptive licensing constraints are not
-an executable policy checker. Constructing an envelope does not hash, deduplicate,
-or persist its content.
+Contract construction performs local validation only. `IngestionService` checks
+persisted references and permissions through the repository's atomic
+`append_ingestion` operation. Descriptive licensing constraints are retained for
+audit; they are not executable policy rules. Constructing an envelope alone does
+not hash, deduplicate, or persist its content.
+
+### Deterministic ingestion
+
+`IngestionService(repository).ingest(envelope)` accepts already-retrieved text and
+returns `AppendResult` with the canonical evidence ID. It performs no network
+calls, clock inference, parsing, credential handling, or source discovery.
+
+For a new input, the policy must:
+
+- belong to the envelope's source and be model-visible by `retrieved_at`;
+- be the latest visible version at both `retrieved_at` and
+  `available_to_model_at`, with no fallback to an older permissive version;
+- be enabled, with both times inside `[active_from, active_until)`;
+- explicitly permit every requested use, including raw storage.
+
+This is deliberately conservative: even a permissive policy revision becoming
+known between retrieval and model availability causes rejection. The caller
+must obtain content under a policy satisfying both endpoints; it must not alter
+the actual timestamps to pass validation. Publication time and the current wall
+clock never choose the policy. A future policy does not affect historical
+ingestion. License classes do not grant implicit permission. Stored permissions
+describe the accepted ingestion; they do not authorize later distribution or
+replace any future use-time access checks.
+
+After policy checks, the boundary hashes the exact UTF-8 content and constructs
+an `EvidenceRecord`. Its source name and tier come from the pinned registry
+version. Document locators, all four timestamps, language, metadata JSON text,
+and explicit evidence lineage are preserved without rewriting. Adapters supply
+globally stable, source-namespaced document-family IDs; the service does not infer
+families from titles, URLs, or content similarity.
+
+Each accepted input creates an immutable `ingestion_records` row containing:
+
+- `requested_evidence_id` and `canonical_evidence_id`;
+- `source_id` and `source_version_id`, linked to the immutable source policy;
+- `adapter_name`, `adapter_version`, and `requested_uses_json`;
+- a hash of the complete submitted envelope and an audit insertion timestamp.
+
+Raw content and document timestamps remain in canonical evidence. The policy
+reference preserves the full license declaration without copying or weakening
+it. Adapter-supplied `metadata_json` cannot override these separate fields.
+
+Exact successful retries return `inserted=False` before reevaluating policy,
+including after later policy supersessions with tied knowledge timestamps. They
+perform no new writes or permission grant. A duplicate under a new ID must pass
+policy checks and match every envelope field except `evidence_id`, including
+adapter/version, pinned policy, requested uses, and retrieval timestamps. It
+returns `duplicate_of=canonical_id` and records the input ID as an immutable
+alias. Reusing any accepted input ID with a changed envelope raises
+`ImmutableRecordConflict`. A later re-retrieval is not an exact duplicate if its
+timestamps differ; conflicting provenance is never silently merged.
+
+Changed content in an existing family requires an explicit canonical parent ID
+and lineage relation. The parent must have ingestion provenance, belong to the
+same source and family, and not have later retrieval or model-availability times.
+Explicit branches are permitted for evidence lineage. Updates, corrections,
+denials, and confirmations preserve the original record. An unchanged
+family/content pair with different claim state or lineage remains a conflict.
+Cross-source syndication clustering is a later feature. Legacy evidence and
+families cannot acquire a license or ingestion provenance retroactively.
+
+`repository.get_ingestion_envelope(requested_evidence_id, as_of=...)` reconstructs
+the accepted envelope, preserving an alias's submitted ID. The cutoff is
+inclusive on canonical evidence model availability; insertion wall-clock time
+does not determine historical visibility. Unknown IDs or legacy evidence return
+`None`. Invalid IDs or cutoffs raise `ValueError`, including for missing records.
+The reconstructed envelope must match its stored hash.
+
+Missing or cross-source references raise `ReferentialIntegrityError`; future
+policy or parent knowledge raises `PointInTimeIntegrityError`. Stale, disabled,
+inactive, or insufficiently permissive policies raise `IngestionPolicyError`.
+Conflicting identifiers, provenance, legacy adoption, and missing revision
+lineage raise `ImmutableRecordConflict`.
+
+Policy reads, deduplication, evidence/lineage writes, and ingestion provenance
+share one `BEGIN IMMEDIATE` transaction. Concurrent writers therefore observe
+the committed winner. Nested appends use savepoints, including the underlying
+`append_evidence` operation, and ordinary failures preserve the caller's pending
+work. SQLite may still reject an upgrade of a caller-owned deferred transaction
+or abort an entire transaction for some errors; these errors propagate for the
+caller to handle. No failed-policy content or failure log is persisted.
+
+`append_evidence` remains a lower-level ledger API for existing foundation
+clients. It does not authorize source use; source inputs should enter through
+`IngestionService`. Migration 3 adds insertion guards protecting evidence and
+lineage against replacement, ingestion rows against mutation, accepted aliases
+against ID hijacking, and ingested roots against late lineage insertion.
+
+### Adapter interfaces
+
+`causal_investment_engine.adapters` exports `IngestionAdapter` and category
+protocols for SEC filings, company IR, regulators/government, and news providers.
+Each declares read-only `source_type`, `adapter_name`, and `adapter_version`, plus
+`to_envelope(raw_content, *, metadata) -> IngestionEnvelope`. Implementations
+must document their metadata format, preserve content and observed timestamps,
+and supply stable identifiers. Runtime protocol checks inspect structure only;
+they do not validate source categories or authorize ingestion. This change adds
+interfaces and synthetic fixtures, with no concrete provider connector.
 
 For example, with synthetic policy and document metadata only:
 
@@ -180,7 +276,7 @@ For example, with synthetic policy and document metadata only:
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from causal_investment_engine import (
-    EvidenceStatus, IngestionEnvelope, LicenseClass, SourceDefinition,
+    EvidenceStatus, IngestionEnvelope, IngestionService, LicenseClass, SourceDefinition,
     SourceTier, SourceType, SourceUse, SQLiteResearchRepository,
 )
 
@@ -238,7 +334,14 @@ with SQLiteResearchRepository() as repository:
     assert repository.get_source_definition(source.source_id) == disabled
     assert not repository.append_source_definition(source).inserted
     assert repository.list_source_definitions(source.source_id) == (source, disabled)
+    result = IngestionService(repository).ingest(envelope)
+    assert result.record_id == envelope.evidence_id
+    assert repository.get_ingestion_envelope(result.record_id) == envelope
+    assert repository.get_evidence(result.record_id, as_of=t) is None
 ```
+
+Run `python examples/deterministic_ingestion.py` for a synthetic example covering
+duplicate aliases, corrections, point-in-time queries, and a disabled source.
 
 ### `evidence_records`
 
@@ -319,6 +422,12 @@ and its append-only/lineage guards. Migration 1 is unchanged. Upgrading a versio
 database retains its existing audit rows and hashes; it does not infer source
 definitions from legacy evidence names or rewrite any evidence. No registered
 sources are seeded automatically.
+
+Migration 3 (`deterministic_ingestion`) adds the ingestion provenance table and
+its indexes/guards, plus insertion guards for existing evidence and lineage.
+Migrations 1 and 2 are unchanged. Upgrading a populated version-2 database keeps
+all existing source and audit rows, hashes, and original migration ledger entries;
+no ingestion records are backfilled. No existing domain-contract field changes.
 
 After a migration has reached a shared branch:
 

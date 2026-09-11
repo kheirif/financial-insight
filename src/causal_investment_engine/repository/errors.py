@@ -12,3 +12,7 @@ class ReferentialIntegrityError(RepositoryError):
 
 class PointInTimeIntegrityError(RepositoryError):
     """A record attempts to use information unavailable at its cutoff."""
+
+
+class IngestionPolicyError(RepositoryError):
+    """A source policy does not authorize the requested ingestion."""

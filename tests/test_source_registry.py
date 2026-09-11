@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -535,7 +536,7 @@ class SourceRegistryTests(unittest.TestCase):
             connection.execute("SELECT value FROM synthetic_markers").fetchone()[0],
             "caller-write",
         )
-        with sqlite3.connect(self.db_path) as observer:
+        with closing(sqlite3.connect(self.db_path)) as observer:
             self.assertEqual(
                 observer.execute("SELECT * FROM synthetic_markers").fetchall(), []
             )
@@ -587,7 +588,7 @@ class SourceRegistryTests(unittest.TestCase):
             self.repo.list_source_definitions(original.source_id), (original,)
         )
         connection.commit()
-        with sqlite3.connect(self.db_path) as observer:
+        with closing(sqlite3.connect(self.db_path)) as observer:
             self.assertEqual(
                 observer.execute("SELECT value FROM synthetic_markers").fetchall(),
                 [("caller-write",)],

@@ -231,7 +231,7 @@ class SourceDefinition:
 class IngestionEnvelope:
     """Already-retrieved UTF-8 text and adapter provenance, before persistence.
 
-    Source IDs pin the policy to be checked by a future ingestion service.
+    Source IDs pin the policy checked by the ingestion service.
     Requested uses express intent, not permission. No content is rewritten or
     hashed here; the ingestion service will hash and persist approved content.
     """

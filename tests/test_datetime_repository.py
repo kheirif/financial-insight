@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import fields, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -134,7 +135,7 @@ class DatetimeRepositoryTests(unittest.TestCase):
                     )
                 self.assertEqual(repo.schema_version, repo.latest_supported_schema_version)
             # The existing storage format already represents UTC instants.
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection:
                 stored = connection.execute(
                     "SELECT first_published_at, retrieved_at, available_to_model_at, "
                     "record_hash FROM evidence_records WHERE evidence_id = ?",

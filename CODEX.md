@@ -18,17 +18,21 @@ Build a causal investment intelligence engine for public equities. Start with se
 - Forward-only schema migration runner.
 - Unit and integration tests plus GitHub Actions CI.
 
-The foundation is not a validated investment model. No source ingestion, LLM extraction, empirical causal estimator, valuation engine, or live performance claim exists yet.
+The foundation is not a validated investment model. No external source retrieval, LLM extraction, empirical causal estimator, valuation engine, or live performance claim exists yet.
 
-### Source registry and ingestion contracts — implemented
+### Source registry and deterministic ingestion boundary — implemented
 
 Immutable `SourceDefinition` and `IngestionEnvelope` contracts now cover source
 policy versions, explicit permitted/requested uses, adapter provenance, timestamp
 validation, and revision references. Python contracts and matching JSON Schemas
 are documented in `docs/data_model.md`. Migration 2 adds append-only source-policy
 persistence, linear supersession lineage, idempotent retries, and point-in-time
-source/history queries. Ingestion policy enforcement and the deterministic
-ingestion service remain unimplemented.
+source/history queries. The deterministic ingestion service checks pinned source
+policies before raw storage, preserves linked revisions, and returns canonical
+evidence IDs for exact duplicates. Migration 3 persists immutable ingestion
+provenance and duplicate input IDs without changing existing evidence records.
+Adapter interfaces cover SEC, company IR, regulator/government, and news sources;
+no external provider connector is implemented.
 
 ## Mandatory design rules
 
@@ -122,20 +126,20 @@ and handling of invalid records that older versions may have persisted.
 - Require visible fact/inference/scenario labels.
 - Require evidence, contradictions, and falsifiers before action posture is displayed.
 
-## Next implementation ticket: source registry and ingestion boundary
+## Source registry and ingestion boundary — completed ticket
 
-Implement only this scope:
+Implemented scope:
 
 1. Add immutable `SourceDefinition` and `IngestionEnvelope` contracts. **Implemented.**
-2. Persist source definitions with trust tier, source type, license class, allowed uses, cadence, canonical domain/provider, and active dates. **Implemented, including point-in-time queries and source-policy lineage. Ingestion eligibility checks remain below.**
-3. Add a deterministic ingestion service that:
+2. Persist source definitions with trust tier, source type, license class, allowed uses, cadence, canonical domain/provider, and active dates. **Implemented, including point-in-time queries and source-policy lineage.**
+3. Add a deterministic ingestion service (**implemented**) that:
    - accepts already-retrieved UTF-8 content and metadata;
    - computes the content hash;
    - assigns a stable document-family key supplied by an adapter;
    - appends an `EvidenceRecord` through the existing repository;
    - returns the canonical evidence ID for exact duplicates;
    - never makes network calls itself.
-4. Add explicit adapter interfaces for future SEC, company IR, regulator, and news-provider connectors.
+4. Add explicit adapter interfaces for future SEC, company IR, regulator, and news-provider connectors. **Implemented; concrete connectors remain future work.**
 5. Use synthetic fixtures only.
 6. Add migrations, round-trip tests, idempotency tests, license-policy tests, and timestamp-leakage tests.
 7. Do not add an LLM, vector database, UI, scheduler, paid provider, or brokerage integration.
@@ -149,6 +153,17 @@ Implement only this scope:
 - Replaying the same source version is idempotent.
 - A revised source version creates a new evidence record linked to the prior version.
 - The complete existing suite remains green.
+
+The ingestion policy rule and public API are documented in `docs/data_model.md`.
+The pinned policy must be latest, enabled, and active at both retrieval and model
+availability. Every requested use must be explicitly allowed. Exact accepted
+retries do not write new content or grant new permissions. The lower-level
+`append_evidence` API remains available for foundation clients and does not check
+source policy.
+
+Next work should implement a concrete offline adapter using synthetic fixtures,
+then article-family and syndication clustering. External retrieval requires its
+own scoped change; do not add provider calls to the completed boundary ticket.
 
 ## Definition of done for the first usable release
 

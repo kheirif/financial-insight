@@ -14,12 +14,14 @@ strings with explicit offsets; the stored UTC representation is unchanged.
 
 `source_definition.schema.json` and `ingestion_envelope.schema.json` describe the
 source and ingestion contracts. Source definitions are persisted by migration 2;
-envelopes remain in memory. In addition to the checks above,
+migration 3 links accepted envelopes to canonical evidence and immutable
+policy/adapter provenance without changing these contract schemas. In addition to the checks above,
 Python validates effective-window ordering, policy observation timestamps,
 UTF-8 encodability, JSON-object metadata, and self references. JSON arrays for
 permitted/requested uses must become tuples of `SourceUse` members when creating
 Python contracts; other enum and datetime fields likewise require conversion.
 Permission order is canonicalized by the Python contracts. The repository
-validates source-policy lineage and model availability. Neither schema nor
-contract construction verifies an envelope's source references, licensing terms,
-or whether a source permits ingestion; those are future service responsibilities.
+validates source-policy lineage and model availability. `IngestionService` checks
+persisted source and evidence references, active windows, and explicit requested
+uses before storage. Neither schema nor contract construction grants ingestion
+permission; descriptive license terms are retained, not interpreted automatically.
