@@ -132,7 +132,7 @@ class DatetimeRepositoryTests(unittest.TestCase):
                             for result in repo.append_scenario_set(retry)
                         )
                     )
-                self.assertEqual(repo.schema_version, 1)
+                self.assertEqual(repo.schema_version, repo.latest_supported_schema_version)
             # The existing storage format already represents UTC instants.
             with sqlite3.connect(database) as connection:
                 stored = connection.execute(

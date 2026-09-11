@@ -25,11 +25,11 @@ The foundation milestone is implemented:
 
 The project remains a research and engineering prototype. It has not established live predictive performance and does not submit brokerage orders.
 
-The next milestone has immutable `SourceDefinition` and `IngestionEnvelope`
-contracts with explicit source-policy versions, licensing/use declarations,
-adapter provenance, and timestamp validation. Registry persistence and ingestion
-policy enforcement remain to be implemented. See [the contract documentation and
-synthetic example](docs/data_model.md#source-and-ingestion-contracts-not-yet-persisted).
+The source registry now persists immutable `SourceDefinition` policy versions
+with licensing/use declarations, supersession lineage, and point-in-time queries.
+`IngestionEnvelope` carries adapter provenance and validated timestamps.
+Ingestion and permission enforcement remain to be implemented. See [the registry
+API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
 ## Design principles
 
@@ -148,6 +148,7 @@ The repository rejects:
 - content hashes that do not match raw content;
 - denied claims without explicit denial lineage;
 - records that reuse an identifier with a different immutable payload;
+- competing source-policy roots, branched supersessions, and invalid source lineage;
 - event, edge, scenario, or forecast references to unknown evidence;
 - references to evidence unavailable at the stated information cutoff;
 - forecasts that reference an inconsistent or future scenario;
@@ -157,7 +158,7 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Source registry and ingestion adapters with licensing metadata.
+1. Deterministic ingestion and adapter interfaces using the persisted source registry.
 2. Article-family clustering and source-version tracking.
 3. Structured claim extraction with human labels and schema validation.
 4. Entity resolution against the semiconductor ontology.

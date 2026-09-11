@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from math import isclose
 from pathlib import Path
 import sqlite3
-from typing import Iterable, Sequence
+from typing import Iterable, Iterator, Sequence
 
 from ..contracts import (
     CausalEdge,
@@ -14,9 +15,13 @@ from ..contracts import (
     Event,
     Forecast,
     Horizon,
+    LicenseClass,
     LineageRelation,
     Scenario,
+    SourceDefinition,
     SourceTier,
+    SourceType,
+    SourceUse,
     assert_scenario_probabilities_sum_to_one,
 )
 from .errors import (
@@ -105,6 +110,237 @@ class SQLiteResearchRepository:
             return AppendResult(record_id=record_id, inserted=False)
         raise ImmutableRecordConflict(
             f"{record_id!r} already exists with a different immutable payload"
+        )
+
+    @contextmanager
+    def _source_write_transaction(self) -> Iterator[None]:
+        if not self._connection.in_transaction:
+            # Acquire the writer lock before checking IDs or the current tail,
+            # so concurrent retries and revisions see the committed winner.
+            with self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                yield
+            return
+
+        # A registry append must not commit or discard a caller's pending work.
+        self._connection.execute("SAVEPOINT append_source_definition")
+        try:
+            yield
+            self._connection.execute("RELEASE SAVEPOINT append_source_definition")
+        except BaseException:
+            if self._connection.in_transaction:
+                self._connection.execute("ROLLBACK TO SAVEPOINT append_source_definition")
+                self._connection.execute("RELEASE SAVEPOINT append_source_definition")
+            raise
+
+    def append_source_definition(self, record: SourceDefinition) -> AppendResult:
+        """Append a root or a revision of the latest version of one source.
+
+        Exact retries preserve their IDs, including retries of superseded
+        versions. Effective dates are declarations; ingestion eligibility is
+        checked separately from the registry's knowledge-time ordering.
+        """
+        if not isinstance(record, SourceDefinition):
+            raise ValueError("record must be a SourceDefinition")
+        record_hash = immutable_record_hash(record)
+        with self._source_write_transaction():
+            result = self._idempotent_or_conflict(
+                record_id=record.source_version_id,
+                record_hash=record_hash,
+                existing_hash=self._existing_hash(
+                    "source_definitions", "source_version_id", record.source_version_id
+                ),
+            )
+            if result is not None:
+                return result
+
+            parent_id = record.supersedes_source_version_id
+            if parent_id is None:
+                existing_source = self._connection.execute(
+                    "SELECT 1 FROM source_definitions WHERE source_id = ?",
+                    (record.source_id,),
+                ).fetchone()
+                if existing_source is not None:
+                    raise ImmutableRecordConflict(
+                        "an existing source requires a supersession of its latest version"
+                    )
+            else:
+                parent = self._connection.execute(
+                    """
+                    SELECT source_id, retrieved_at, available_to_model_at
+                    FROM source_definitions WHERE source_version_id = ?
+                    """,
+                    (parent_id,),
+                ).fetchone()
+                if parent is None:
+                    raise ReferentialIntegrityError(
+                        f"unknown parent source version ID: {parent_id}"
+                    )
+                if str(parent["source_id"]) != record.source_id:
+                    raise ReferentialIntegrityError(
+                        "source supersession must stay within one source"
+                    )
+                if str(parent["retrieved_at"]) > encode_datetime(record.retrieved_at):
+                    raise PointInTimeIntegrityError(
+                        "source retrieved_at cannot precede its parent version"
+                    )
+                if str(parent["available_to_model_at"]) > encode_datetime(
+                    record.available_to_model_at
+                ):
+                    raise PointInTimeIntegrityError(
+                        "source available_to_model_at cannot precede its parent version"
+                    )
+                successor = self._connection.execute(
+                    """
+                    SELECT 1 FROM source_definitions
+                    WHERE supersedes_source_version_id = ?
+                    """,
+                    (parent_id,),
+                ).fetchone()
+                if successor is not None:
+                    raise ImmutableRecordConflict(
+                        "source revisions must supersede the latest version"
+                    )
+
+            self._connection.execute(
+                """
+                INSERT INTO source_definitions(
+                    source_id, source_version_id, source_name, source_tier,
+                    source_type, is_primary, license_class, allowed_uses_json,
+                    license_reference, redistribution_constraints, cadence,
+                    active_from, retrieved_at, available_to_model_at, enabled,
+                    canonical_domain, provider, active_until,
+                    supersedes_source_version_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.source_id,
+                    record.source_version_id,
+                    record.source_name,
+                    record.source_tier.value,
+                    record.source_type.value,
+                    int(record.is_primary),
+                    record.license_class.value,
+                    encode_string_tuple(tuple(use.value for use in record.allowed_uses)),
+                    record.license_reference,
+                    record.redistribution_constraints,
+                    record.cadence,
+                    encode_datetime(record.active_from),
+                    encode_datetime(record.retrieved_at),
+                    encode_datetime(record.available_to_model_at),
+                    int(record.enabled),
+                    record.canonical_domain,
+                    record.provider,
+                    encode_optional_datetime(record.active_until),
+                    parent_id,
+                    record_hash,
+                    self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.source_version_id, inserted=True)
+
+    @staticmethod
+    def _source_definition_from_row(row: sqlite3.Row) -> SourceDefinition:
+        return SourceDefinition(
+            source_id=str(row["source_id"]),
+            source_version_id=str(row["source_version_id"]),
+            source_name=str(row["source_name"]),
+            source_tier=SourceTier(str(row["source_tier"])),
+            source_type=SourceType(str(row["source_type"])),
+            is_primary=bool(row["is_primary"]),
+            license_class=LicenseClass(str(row["license_class"])),
+            allowed_uses=tuple(
+                SourceUse(value) for value in decode_string_tuple(row["allowed_uses_json"])
+            ),
+            license_reference=str(row["license_reference"]),
+            redistribution_constraints=str(row["redistribution_constraints"]),
+            cadence=str(row["cadence"]),
+            active_from=decode_datetime(str(row["active_from"])),
+            retrieved_at=decode_datetime(str(row["retrieved_at"])),
+            available_to_model_at=decode_datetime(str(row["available_to_model_at"])),
+            enabled=bool(row["enabled"]),
+            canonical_domain=row["canonical_domain"],
+            provider=row["provider"],
+            active_until=decode_optional_datetime(row["active_until"]),
+            supersedes_source_version_id=row["supersedes_source_version_id"],
+        )
+
+    def _validate_source_query(
+        self, name: str, identifier: str, as_of: datetime | None
+    ) -> str | None:
+        if not isinstance(identifier, str) or not identifier.strip():
+            raise ValueError(f"{name} must be a non-empty string")
+        if as_of is not None and not isinstance(as_of, datetime):
+            raise ValueError("as_of must be a timezone-aware datetime")
+        return self._validate_as_of(as_of)
+
+    def get_source_definition(
+        self, source_id: str, *, as_of: datetime | None = None
+    ) -> SourceDefinition | None:
+        """Return the latest known policy, including disabled or inactive ones.
+
+        Visibility is inclusive on model availability. A future supersession
+        must not hide a visible parent; equal timestamps are ordered by lineage.
+        No active-date or permitted-use check is performed here.
+        """
+        cutoff = self._validate_source_query("source_id", source_id, as_of)
+        query = "SELECT s.* FROM source_definitions AS s WHERE s.source_id = ?"
+        params: list[object] = [source_id]
+        if cutoff is not None:
+            query += " AND s.available_to_model_at <= ?"
+            params.append(cutoff)
+        query += """
+            AND NOT EXISTS (
+                SELECT 1 FROM source_definitions AS child
+                WHERE child.supersedes_source_version_id = s.source_version_id
+            """
+        if cutoff is not None:
+            query += " AND child.available_to_model_at <= ?"
+            params.append(cutoff)
+        query += ")"
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._source_definition_from_row(row)
+
+    def get_source_version(
+        self, source_version_id: str, *, as_of: datetime | None = None
+    ) -> SourceDefinition | None:
+        """Return an exact policy version if it was available at the cutoff."""
+        cutoff = self._validate_source_query("source_version_id", source_version_id, as_of)
+        query = "SELECT * FROM source_definitions WHERE source_version_id = ?"
+        params: list[object] = [source_version_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._source_definition_from_row(row)
+
+    def list_source_definitions(
+        self, source_id: str, *, as_of: datetime | None = None
+    ) -> tuple[SourceDefinition, ...]:
+        """Return visible versions in root-to-tail lineage order."""
+        cutoff = self._validate_source_query("source_id", source_id, as_of)
+        query = """
+            WITH RECURSIVE history(source_version_id, depth) AS (
+                SELECT source_version_id, 0 FROM source_definitions
+                WHERE source_id = ? AND supersedes_source_version_id IS NULL
+                UNION ALL
+                SELECT child.source_version_id, history.depth + 1
+                FROM source_definitions AS child
+                JOIN history
+                    ON child.supersedes_source_version_id = history.source_version_id
+                WHERE child.source_id = ?
+            )
+            SELECT s.* FROM history
+            JOIN source_definitions AS s ON s.source_version_id = history.source_version_id
+        """
+        params: list[object] = [source_id, source_id]
+        if cutoff is not None:
+            query += " WHERE s.available_to_model_at <= ?"
+            params.append(cutoff)
+        query += " ORDER BY history.depth"
+        return tuple(
+            self._source_definition_from_row(row)
+            for row in self._connection.execute(query, tuple(params)).fetchall()
         )
 
     def _visible_evidence_rows(

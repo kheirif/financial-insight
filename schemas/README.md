@@ -13,11 +13,13 @@ checking ordering or shared context. JSON Schema continues to accept datetime
 strings with explicit offsets; the stored UTC representation is unchanged.
 
 `source_definition.schema.json` and `ingestion_envelope.schema.json` describe the
-new contracts, which are not yet persisted. In addition to the checks above,
+source and ingestion contracts. Source definitions are persisted by migration 2;
+envelopes remain in memory. In addition to the checks above,
 Python validates effective-window ordering, policy observation timestamps,
 UTF-8 encodability, JSON-object metadata, and self references. JSON arrays for
 permitted/requested uses must become tuples of `SourceUse` members when creating
 Python contracts; other enum and datetime fields likewise require conversion.
-Permission order is canonicalized by the Python contracts. Neither schema nor
-contract construction verifies source existence, licensing terms, or whether a
-source permits ingestion; those are future registry/service responsibilities.
+Permission order is canonicalized by the Python contracts. The repository
+validates source-policy lineage and model availability. Neither schema nor
+contract construction verifies an envelope's source references, licensing terms,
+or whether a source permits ingestion; those are future service responsibilities.

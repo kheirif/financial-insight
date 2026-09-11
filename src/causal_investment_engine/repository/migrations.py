@@ -293,6 +293,104 @@ def _immutable_triggers(table: str) -> tuple[str, str]:
     )
 
 
+_SOURCE_REGISTRY_STATEMENTS = (
+    """
+    CREATE TABLE source_definitions (
+        source_id TEXT NOT NULL,
+        source_version_id TEXT NOT NULL PRIMARY KEY,
+        source_name TEXT NOT NULL,
+        source_tier TEXT NOT NULL CHECK (source_tier IN (
+            'primary', 'high_trust_news', 'specialist', 'aggregator', 'social'
+        )),
+        source_type TEXT NOT NULL CHECK (source_type IN (
+            'sec_filing', 'company_ir', 'regulator', 'government',
+            'news_provider', 'specialist', 'aggregator', 'social'
+        )),
+        is_primary INTEGER NOT NULL CHECK (is_primary IN (0, 1)),
+        license_class TEXT NOT NULL CHECK (license_class IN (
+            'public_domain', 'open_license', 'licensed',
+            'permission_required', 'synthetic'
+        )),
+        allowed_uses_json TEXT NOT NULL,
+        license_reference TEXT NOT NULL,
+        redistribution_constraints TEXT NOT NULL,
+        cadence TEXT NOT NULL,
+        active_from TEXT NOT NULL,
+        retrieved_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        canonical_domain TEXT,
+        provider TEXT,
+        active_until TEXT,
+        supersedes_source_version_id TEXT UNIQUE,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        UNIQUE (source_id, source_version_id),
+        FOREIGN KEY (source_id, supersedes_source_version_id)
+            REFERENCES source_definitions(source_id, source_version_id)
+            ON DELETE RESTRICT,
+        CHECK (is_primary = (source_tier = 'primary')),
+        CHECK (canonical_domain IS NOT NULL OR provider IS NOT NULL),
+        CHECK (supersedes_source_version_id <> source_version_id),
+        CHECK (available_to_model_at >= retrieved_at),
+        CHECK (active_until IS NULL OR active_until > active_from)
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_source_definitions_root
+        ON source_definitions(source_id)
+        WHERE supersedes_source_version_id IS NULL
+    """,
+    """
+    CREATE INDEX idx_source_definitions_available
+        ON source_definitions(source_id, available_to_model_at)
+    """,
+    """
+    CREATE TRIGGER source_definitions_reject_conflicting_insert
+    BEFORE INSERT ON source_definitions
+    WHEN EXISTS (
+        SELECT 1 FROM source_definitions
+        WHERE source_version_id = NEW.source_version_id
+           OR (source_id = NEW.source_id
+               AND supersedes_source_version_id IS NULL
+               AND NEW.supersedes_source_version_id IS NULL)
+           OR supersedes_source_version_id = NEW.supersedes_source_version_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'source_definitions is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER source_definitions_require_parent
+    BEFORE INSERT ON source_definitions
+    WHEN NEW.supersedes_source_version_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM source_definitions
+        WHERE source_id = NEW.source_id
+          AND source_version_id = NEW.supersedes_source_version_id
+    )
+    BEGIN
+        SELECT RAISE(
+            ABORT, 'source definition parent must already exist for the same source'
+        );
+    END
+    """,
+    """
+    CREATE TRIGGER source_definitions_reject_parent_future
+    BEFORE INSERT ON source_definitions
+    WHEN EXISTS (
+        SELECT 1 FROM source_definitions
+        WHERE source_id = NEW.source_id
+          AND source_version_id = NEW.supersedes_source_version_id
+          AND (retrieved_at > NEW.retrieved_at
+               OR available_to_model_at > NEW.available_to_model_at)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'source definition cannot precede its parent');
+    END
+    """,
+) + _immutable_triggers("source_definitions")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -303,6 +401,11 @@ MIGRATIONS = (
             for table in _IMMUTABLE_TABLES
             for statement in _immutable_triggers(table)
         ),
+    ),
+    Migration(
+        version=2,
+        name="source_registry",
+        statements=_SOURCE_REGISTRY_STATEMENTS,
     ),
 )
 

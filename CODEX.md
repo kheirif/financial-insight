@@ -20,13 +20,15 @@ Build a causal investment intelligence engine for public equities. Start with se
 
 The foundation is not a validated investment model. No source ingestion, LLM extraction, empirical causal estimator, valuation engine, or live performance claim exists yet.
 
-### Source and ingestion contracts — implemented
+### Source registry and ingestion contracts — implemented
 
 Immutable `SourceDefinition` and `IngestionEnvelope` contracts now cover source
 policy versions, explicit permitted/requested uses, adapter provenance, timestamp
 validation, and revision references. Python contracts and matching JSON Schemas
-are documented in `docs/data_model.md`. Registry persistence, policy enforcement,
-and the deterministic ingestion service remain unimplemented.
+are documented in `docs/data_model.md`. Migration 2 adds append-only source-policy
+persistence, linear supersession lineage, idempotent retries, and point-in-time
+source/history queries. Ingestion policy enforcement and the deterministic
+ingestion service remain unimplemented.
 
 ## Mandatory design rules
 
@@ -124,8 +126,8 @@ and handling of invalid records that older versions may have persisted.
 
 Implement only this scope:
 
-1. Add immutable `SourceDefinition` and `IngestionEnvelope` contracts. **Implemented; persistence and cross-record enforcement remain below.**
-2. Persist source definitions with trust tier, source type, license class, allowed uses, cadence, canonical domain/provider, and active dates.
+1. Add immutable `SourceDefinition` and `IngestionEnvelope` contracts. **Implemented.**
+2. Persist source definitions with trust tier, source type, license class, allowed uses, cadence, canonical domain/provider, and active dates. **Implemented, including point-in-time queries and source-policy lineage. Ingestion eligibility checks remain below.**
 3. Add a deterministic ingestion service that:
    - accepts already-retrieved UTF-8 content and metadata;
    - computes the content hash;

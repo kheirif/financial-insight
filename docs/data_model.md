@@ -45,7 +45,8 @@ The legacy contracts now expose UTC datetime values rather than retaining the
 caller's timezone representation. This preserves their instants and brings
 construction into agreement with the existing SQLite serializer. Record fields,
 JSON Schemas, UTC storage representation, and immutable hashes of valid records
-are unchanged. No migration is required; schema version 1 is unchanged.
+are unchanged. Timestamp normalization itself required no migration. The source
+registry adds migration 2 separately, without changing existing audit tables.
 
 This fix does not rewrite audit history. Older code could persist records whose
 timestamps had invalid absolute ordering during a repeated hour, or scenario
@@ -58,19 +59,20 @@ replacement timestamps for existing rows.
 
 ## Main records
 
-### Source and ingestion contracts (not yet persisted)
+### Source registry and ingestion contract
 
 `SourceDefinition` and `IngestionEnvelope` are frozen Python dataclasses exported
-from `causal_investment_engine`. They introduce no database tables or changes to
-the existing `EvidenceRecord` fields. Schema migration version 1 is unchanged.
-The registry and ingestion service will need a forward-only migration when they
-persist these records and their links to evidence.
+from `causal_investment_engine`. Migration 2 persists source definitions in
+`source_definitions`, including all licensing and provenance fields, a canonical
+record hash, and an insertion timestamp. `IngestionEnvelope` remains an in-memory
+contract. No existing `EvidenceRecord` fields or evidence rows change, and source
+policies are not yet linked to persisted evidence by an ingestion service.
 
 `SourceDefinition` describes one source-policy version:
 
 - `source_id` is the stable source identity; `source_version_id` identifies this
-  immutable policy version. A changed policy receives a new version ID and can
-  link to the earlier version through `supersedes_source_version_id`.
+  immutable policy version. A changed policy receives a new version ID and must
+  link to the latest version through `supersedes_source_version_id`.
 - `source_name`, `source_type`, and `source_tier` describe the source. `is_primary`
   must agree with whether the tier is `SourceTier.PRIMARY`.
 - `license_class`, `license_reference`, `allowed_uses`, and
@@ -96,6 +98,53 @@ the contract sorts them by value for deterministic serialization. An empty
 implicitly**, including `public_domain` and `synthetic`. Booleans must be actual
 Python booleans, and enum fields must be enum members rather than plain strings.
 
+The registry stores one linear chain per source. Only the first version has no
+parent. A revision must reference an already-persisted parent with the same
+`source_id` that has not been superseded. Its retrieval and model-availability
+times cannot precede the parent's corresponding times. Equal timestamps are
+allowed: lineage, rather than lexical version IDs or insertion wall-clock time,
+determines revision order. Effective windows may overlap or precede observation;
+they do not determine model visibility.
+
+The new `SQLiteResearchRepository` methods are:
+
+| Method | Behavior |
+| --- | --- |
+| `append_source_definition(record)` | Append a root or revision and return `AppendResult` with the source version ID. |
+| `get_source_definition(source_id, as_of=...)` | Return the latest model-visible policy for that source, or `None`. |
+| `get_source_version(source_version_id, as_of=...)` | Return a specific version if model-visible, including a superseded version. |
+| `list_source_definitions(source_id, as_of=...)` | Return visible history in root-to-tail lineage order. |
+
+`as_of` is an optional keyword argument and is inclusive on
+`available_to_model_at`. Omitting it returns the latest stored knowledge or full
+history. A future supersession cannot hide its visible parent in an earlier
+query. Unknown identifiers return `None` or an empty tuple; blank/non-string
+identifiers and invalid or naive cutoffs raise `ValueError`.
+
+These are knowledge lookups, not eligibility checks. The latest policy is
+returned even when it is disabled, denies all uses, has expired, or has a future
+effective start. The registry does not fall back to an older permissive policy.
+Callers must check eligibility separately before using source content.
+
+Exact retries return `inserted=False`, even after that version is superseded.
+Reusing a version ID with another payload, starting a second root, or branching
+from an already-superseded version raises `ImmutableRecordConflict`. Unknown or
+cross-source parents raise `ReferentialIntegrityError`; reversed knowledge times
+raise `PointInTimeIntegrityError`.
+
+Registry appends acquire a SQLite writer lock before checking IDs and lineage
+when they own the transaction. This serializes concurrent retries and competing
+revisions. Within an existing caller transaction, they use a savepoint and do
+not commit the caller's work. Ordinary append failures roll back their own work.
+SQLite lock-upgrade failures in caller-owned deferred transactions still require
+the caller to retry the transaction; a SQLite error that automatically aborts the
+entire transaction is propagated without masking the original error.
+
+Database constraints and source-specific triggers reject multiple roots, forks,
+missing/cross-source parents, reversed parent knowledge times, updates, deletes,
+and replacements through `INSERT OR REPLACE`. They do not interpret free-text
+license terms or substitute for constructing a validated `SourceDefinition`.
+
 `IngestionEnvelope` describes already-retrieved content before hashing or storage:
 
 - `evidence_id`, `source_id`, `source_version_id`, and the adapter-supplied
@@ -116,24 +165,23 @@ Python booleans, and enum fields must be enum members rather than plain strings.
   `SourceUse.RAW_STORAGE`, because the planned ingestion boundary persists raw
   versions. It grants no permission and does not default to redistribution.
 
-These contracts perform local validation only. A disabled source, a deny-all
-policy, or a policy outside its effective window is still a valid audit object.
-The future registry/service must reject its use for ingestion, verify source and
-parent existence and identity, enforce supersession ordering, check the pinned
-policy's model availability at the ingestion cutoff, and evaluate the effective
-window at ingestion time rather than publication time. It must also ensure that
-the applicable policy permits every requested use before persisting raw content.
-Descriptive licensing constraints are not an executable policy checker.
-Hashing, deduplication, storage, and cross-record checks are not implemented by
-constructing an envelope.
+Contract construction performs local validation only. The registry verifies
+source-policy lineage when appending, but an envelope's source and parent
+evidence references are not yet checked against persisted records. The future
+ingestion service must check the pinned policy's availability and applicability,
+reject disabled/out-of-window sources, and verify that every requested use is
+permitted before storing raw content. Descriptive licensing constraints are not
+an executable policy checker. Constructing an envelope does not hash, deduplicate,
+or persist its content.
 
 For example, with synthetic policy and document metadata only:
 
 ```python
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from causal_investment_engine import (
     EvidenceStatus, IngestionEnvelope, LicenseClass, SourceDefinition,
-    SourceTier, SourceType, SourceUse,
+    SourceTier, SourceType, SourceUse, SQLiteResearchRepository,
 )
 
 t = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
@@ -171,6 +219,25 @@ envelope = IngestionEnvelope(
     requested_uses=(SourceUse.RAW_STORAGE, SourceUse.INTERNAL_RESEARCH),
     canonical_url="https://example.test/releases/1",
 )
+
+disabled = replace(
+    source,
+    source_version_id="synthetic-ir-policy-v2",
+    supersedes_source_version_id=source.source_version_id,
+    retrieved_at=t + timedelta(hours=2),
+    available_to_model_at=t + timedelta(hours=2, minutes=1),
+    enabled=False,
+    allowed_uses=(),
+)
+with SQLiteResearchRepository() as repository:
+    repository.append_source_definition(source)
+    repository.append_source_definition(disabled)
+    assert repository.get_source_definition(
+        source.source_id, as_of=envelope.available_to_model_at
+    ) == source
+    assert repository.get_source_definition(source.source_id) == disabled
+    assert not repository.append_source_definition(source).inserted
+    assert repository.list_source_definitions(source.source_id) == (source, disabled)
 ```
 
 ### `evidence_records`
@@ -246,6 +313,12 @@ Migrations are ordered, forward-only Python declarations in `repository/migratio
 Each migration's statements and ledger entry run inside a SQLite savepoint, so a
 failed migration rolls back its DDL as well as its data changes. Savepoints also
 preserve a caller's enclosing transaction.
+
+Migration 2 (`source_registry`) adds the `source_definitions` table, its indexes,
+and its append-only/lineage guards. Migration 1 is unchanged. Upgrading a version-1
+database retains its existing audit rows and hashes; it does not infer source
+definitions from legacy evidence names or rewrite any evidence. No registered
+sources are seeded automatically.
 
 After a migration has reached a shared branch:
 
