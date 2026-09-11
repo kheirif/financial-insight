@@ -513,6 +513,153 @@ _INGESTION_STATEMENTS = (
 ) + _immutable_triggers("ingestion_records")
 
 
+_ARTICLE_FAMILY_STATEMENTS = (
+    """
+    CREATE TABLE article_relationships (
+        relationship_id TEXT NOT NULL PRIMARY KEY,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id)
+            ON DELETE RESTRICT,
+        related_evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id)
+            ON DELETE RESTRICT,
+        relation_type TEXT NOT NULL CHECK (relation_type IN (
+            'exact_copy', 'declared_syndication'
+        )),
+        observed_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        method TEXT NOT NULL,
+        method_version TEXT NOT NULL,
+        basis_evidence_id TEXT REFERENCES evidence_records(evidence_id)
+            ON DELETE RESTRICT,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (evidence_id <> related_evidence_id),
+        CHECK (relation_type <> 'exact_copy' OR evidence_id < related_evidence_id),
+        CHECK (relation_type <> 'declared_syndication' OR basis_evidence_id IS NOT NULL),
+        CHECK (available_to_model_at >= observed_at)
+    )
+    """,
+    """
+    CREATE TABLE article_relationship_retractions (
+        retraction_id TEXT NOT NULL PRIMARY KEY,
+        relationship_id TEXT NOT NULL UNIQUE
+            REFERENCES article_relationships(relationship_id) ON DELETE RESTRICT,
+        observed_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        method TEXT NOT NULL,
+        method_version TEXT NOT NULL,
+        basis_evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id)
+            ON DELETE RESTRICT,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (available_to_model_at >= observed_at)
+    )
+    """,
+    """
+    CREATE INDEX idx_article_relationships_available
+        ON article_relationships(available_to_model_at, relationship_id)
+    """,
+    """
+    CREATE INDEX idx_article_retractions_available
+        ON article_relationship_retractions(available_to_model_at, retraction_id)
+    """,
+    """
+    CREATE TRIGGER article_relationships_reject_conflicting_insert
+    BEFORE INSERT ON article_relationships
+    WHEN EXISTS (
+        SELECT 1 FROM article_relationships
+        WHERE relationship_id = NEW.relationship_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'article_relationships is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER article_relationships_require_evidence
+    BEFORE INSERT ON article_relationships
+    WHEN NOT EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.evidence_id
+    ) OR NOT EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.related_evidence_id
+    ) OR (NEW.basis_evidence_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.basis_evidence_id
+    ))
+    BEGIN
+        SELECT RAISE(ABORT, 'article relationship evidence must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER article_relationships_reject_future_evidence
+    BEFORE INSERT ON article_relationships
+    WHEN EXISTS (
+        SELECT 1 FROM evidence_records
+        WHERE evidence_id IN (
+            NEW.evidence_id, NEW.related_evidence_id, NEW.basis_evidence_id
+        ) AND available_to_model_at > NEW.observed_at
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'article relationship cannot precede its evidence');
+    END
+    """,
+    """
+    CREATE TRIGGER article_relationships_require_exact_content
+    BEFORE INSERT ON article_relationships
+    WHEN NEW.relation_type = 'exact_copy' AND EXISTS (
+        SELECT 1 FROM evidence_records AS a, evidence_records AS b
+        WHERE a.evidence_id = NEW.evidence_id
+          AND b.evidence_id = NEW.related_evidence_id
+          AND (a.content_hash <> b.content_hash
+               OR CAST(a.raw_content AS BLOB) <> CAST(b.raw_content AS BLOB))
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'exact_copy requires identical content and hashes');
+    END
+    """,
+    """
+    CREATE TRIGGER article_retractions_reject_conflicting_insert
+    BEFORE INSERT ON article_relationship_retractions
+    WHEN EXISTS (
+        SELECT 1 FROM article_relationship_retractions
+        WHERE retraction_id = NEW.retraction_id
+           OR relationship_id = NEW.relationship_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'article_relationship_retractions is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER article_retractions_require_references
+    BEFORE INSERT ON article_relationship_retractions
+    WHEN NOT EXISTS (
+        SELECT 1 FROM article_relationships WHERE relationship_id = NEW.relationship_id
+    ) OR NOT EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.basis_evidence_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'article retraction relationship and evidence must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER article_retractions_reject_future_references
+    BEFORE INSERT ON article_relationship_retractions
+    WHEN EXISTS (
+        SELECT 1 FROM article_relationships
+        WHERE relationship_id = NEW.relationship_id
+          AND available_to_model_at > NEW.observed_at
+    ) OR EXISTS (
+        SELECT 1 FROM evidence_records
+        WHERE evidence_id = NEW.basis_evidence_id
+          AND available_to_model_at > NEW.observed_at
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'article retraction cannot precede its relationship or evidence');
+    END
+    """,
+) + _immutable_triggers("article_relationships") + _immutable_triggers(
+    "article_relationship_retractions"
+)
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -533,6 +680,11 @@ MIGRATIONS = (
         version=3,
         name="deterministic_ingestion",
         statements=_INGESTION_STATEMENTS,
+    ),
+    Migration(
+        version=4,
+        name="article_family_relationships",
+        statements=_ARTICLE_FAMILY_STATEMENTS,
     ),
 )
 

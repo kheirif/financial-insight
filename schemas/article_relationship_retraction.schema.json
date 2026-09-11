@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/article_relationship_retraction.schema.json",
+  "title": "Immutable Article Relationship Retraction",
+  "description": "An evidence-backed withdrawal of a persisted article relationship, effective for model use only from the retraction's explicit availability. The original relationship remains in audit history.",
+  "$comment": "All fields are required, matching the Python constructor. Enable date-time format checking to require valid timestamps with explicit offsets; Python inputs require aware datetime objects and normalize them to UTC. Python additionally validates UTF-8 encodability and available_to_model_at >= observed_at. The repository requires an existing relationship with available_to_model_at <= this observed_at, canonical persisted basis evidence visible by this observed_at, and at most one retraction per relationship, including future-pending retractions. JSON Schema cannot enforce those cross-field, reference, uniqueness, or chronology rules, nor authenticate the basis. Exact retries are idempotent and never delete or reactivate the original relationship.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "retraction_id",
+    "relationship_id",
+    "observed_at",
+    "available_to_model_at",
+    "reason",
+    "method",
+    "method_version",
+    "basis_evidence_id"
+  ],
+  "properties": {
+    "retraction_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "relationship_id": {
+      "description": "The persisted relationship being withdrawn. Its observation remains immutable and queryable.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "observed_at": {
+      "description": "Explicit withdrawal-observation time, at or after the relationship became model-visible. The basis evidence must already be model-visible.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_to_model_at": {
+      "description": "Explicit withdrawal availability, at or after observed_at. Earlier family projections retain the original relationship.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "method_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "basis_evidence_id": {
+      "description": "Canonical persisted evidence supporting the withdrawal; ingestion aliases are not accepted.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

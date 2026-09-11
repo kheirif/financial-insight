@@ -1,5 +1,12 @@
 """Core contracts and storage for the causal investment intelligence engine."""
 
+from .article_families import (
+    ArticleFamily,
+    ArticleFamilyService,
+    ArticleRelationship,
+    ArticleRelationshipRetraction,
+    ArticleRelationType,
+)
 from .contracts import (
     CausalEdge,
     EvidenceRecord,
@@ -28,6 +35,11 @@ from .adapters import (
 )
 
 __all__ = [
+    "ArticleFamily",
+    "ArticleFamilyService",
+    "ArticleRelationship",
+    "ArticleRelationshipRetraction",
+    "ArticleRelationType",
     "CausalEdge",
     "CompanyIRIngestionAdapter",
     "EvidenceRecord",

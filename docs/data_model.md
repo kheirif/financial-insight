@@ -29,7 +29,8 @@ The repository rejects evidence unavailable at `information_cutoff`.
 ### Timestamp normalization and compatibility
 
 All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
-`Scenario`, `Forecast`, `SourceDefinition`, and `IngestionEnvelope`) require
+`Scenario`, `Forecast`, `SourceDefinition`, `IngestionEnvelope`,
+`ArticleRelationship`, `ArticleRelationshipRetraction`, and `ArticleFamily`) require
 timezone-aware datetime inputs and normalize them to UTC before ordering or
 context comparisons. Optional timestamps remain `None` when omitted. The four
 source timestamps retain their distinct meanings.
@@ -229,8 +230,9 @@ same source and family, and not have later retrieval or model-availability times
 Explicit branches are permitted for evidence lineage. Updates, corrections,
 denials, and confirmations preserve the original record. An unchanged
 family/content pair with different claim state or lineage remains a conflict.
-Cross-source syndication clustering is a later feature. Legacy evidence and
-families cannot acquire a license or ingestion provenance retroactively.
+Cross-source relationships use the separate article-family layer described
+below. Legacy evidence and families cannot acquire a license or ingestion
+provenance retroactively.
 
 `repository.get_ingestion_envelope(requested_evidence_id, as_of=...)` reconstructs
 the accepted envelope, preserving an alias's submitted ID. The cutoff is
@@ -369,6 +371,27 @@ Links one new evidence version to its parent with a typed relation:
 
 The earlier record remains unchanged.
 
+### Article-family relationships and retractions
+
+Migration 4 adds immutable `ArticleRelationship` and
+`ArticleRelationshipRetraction` persistence in `article_relationships` and
+`article_relationship_retractions`. Links reference canonical persisted evidence
+IDs without changing source-scoped document families, content, ingestion
+provenance, or licenses. Exact raw-content equality and explicitly declared
+syndication remain distinct relation types.
+
+Each observation carries `observed_at`, `available_to_model_at`, and method/version
+provenance. Referenced evidence must be model-visible by observation; availability
+cannot precede observation. Syndication and withdrawals require an explicit
+supporting evidence ID. Later withdrawals remain separate records, so historical
+active-link queries use the withdrawal's own model-availability cutoff.
+
+`list_article_families(as_of=...)` derives deterministic connected components from
+visible evidence and active links in one read snapshot. Every visible evidence
+record is included, even if it is a singleton. Components have no persistent
+family ID and imply neither a verified origin nor independent corroboration.
+See [the complete public API, time semantics, and limitations](article_families.md).
+
 ### `events` and `event_evidence`
 
 An event is a point-in-time interpretation of one or more persisted evidence records. Evidence order is retained for deterministic reconstruction.
@@ -433,6 +456,11 @@ its indexes/guards, plus insertion guards for existing evidence and lineage.
 Migrations 1 and 2 are unchanged. Upgrading a populated version-2 database keeps
 all existing source and audit rows, hashes, and original migration ledger entries;
 no ingestion records are backfilled. No existing domain-contract field changes.
+
+Migration 4 (`article_family_relationships`) adds relationship and retraction
+tables, indexes, and insertion/mutation guards. Migrations 1–3 and existing audit
+rows, hashes, and ledger entries are unchanged. No relationships are backfilled
+or inferred from legacy families. New public contracts are additive.
 
 After a migration has reached a shared branch:
 

@@ -36,6 +36,11 @@ documents and their amendments using explicit timestamps and lineage. See its
 also cover company IR, regulator, and news sources. See [the registry
 API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
+Article-family queries now group evidence through immutable exact-copy and
+declared-syndication relationships. Later discoveries and retractions affect
+projections from their model-availability time onward. Source records and licensing
+remain separate. See the [article-family API](docs/article_families.md).
+
 ## Design principles
 
 ### Point-in-time integrity
@@ -87,6 +92,7 @@ src/causal_investment_engine/           Python package
   ingestion.py                          Deterministic source-policy boundary
   adapters.py                           Offline adapter interfaces
   sec_filings.py                        Concrete offline SEC filing adapter
+  article_families.py                    Immutable relationships and exact-copy grouping
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -111,6 +117,7 @@ Run the example:
 python examples/point_in_time_repository.py
 python examples/deterministic_ingestion.py
 python examples/sec_filing_ingestion.py
+python examples/article_family_clustering.py
 ```
 
 ## Minimal usage
@@ -174,15 +181,14 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Article-family clustering and syndication tracking.
-2. Additional offline company IR, regulator, and news adapters.
-3. Structured claim extraction with human labels and schema validation.
-4. Entity resolution against the semiconductor ontology.
-5. Temporal causal graph and edge-review workflow.
-6. Historical event replay, controls, placebos, and causal refutation.
-7. Bayesian scenario calibration and company-driver translation.
-8. Event cards, thesis tracking, and weekly research briefs.
-9. Prospective paper evaluation before any capital-allocation use.
+1. Additional offline company IR, regulator, and news adapters.
+2. Structured claim extraction with human labels and schema validation.
+3. Entity resolution against the semiconductor ontology.
+4. Temporal causal graph and edge-review workflow.
+5. Historical event replay, controls, placebos, and causal refutation.
+6. Bayesian scenario calibration and company-driver translation.
+7. Event cards, thesis tracking, and weekly research briefs.
+8. Prospective paper evaluation before any capital-allocation use.
 
 See `docs/mvp_plan.md` for milestone detail and `CODEX.md` for the next implementation ticket.
 

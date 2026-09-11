@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/article_relationship.schema.json",
+  "title": "Immutable Article Relationship",
+  "description": "An explicitly observed exact-copy or declared-syndication relationship between canonical persisted evidence IDs. It does not merge evidence, verify origin, or grant content-use permissions.",
+  "$comment": "Required fields mirror the Python constructor's non-default fields. Enable date-time format checking to require valid timestamps with explicit offsets; Python inputs require aware datetime objects and normalize them to UTC. Python additionally validates UTF-8 encodability, distinct endpoints, and available_to_model_at >= observed_at, and sorts exact-copy endpoints into lexical ID order. The repository checks canonical persisted references and their model availability at observed_at, and verifies both content hashes and raw strings for exact copies. JSON Schema cannot enforce those cross-field or persisted-reference rules, authenticate declarations, or establish origin. The optional basis default is an annotation; validation does not insert it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "relationship_id",
+    "evidence_id",
+    "related_evidence_id",
+    "relation_type",
+    "observed_at",
+    "available_to_model_at",
+    "method",
+    "method_version"
+  ],
+  "properties": {
+    "relationship_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "evidence_id": {
+      "description": "An endpoint of an exact-copy relationship, or the derived article for declared syndication. Must be a canonical persisted evidence ID, not an ingestion alias.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "related_evidence_id": {
+      "description": "The other endpoint, or the declared origin for syndication. Exact-copy endpoints are canonicalized lexically in Python; declared-syndication direction is preserved.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "relation_type": {
+      "enum": [
+        "exact_copy",
+        "declared_syndication"
+      ]
+    },
+    "observed_at": {
+      "description": "Explicit relationship-observation time. Both endpoints and any supplied basis evidence must be model-visible by this time.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "available_to_model_at": {
+      "description": "Explicit relationship availability, at or after observed_at. This controls inclusion in point-in-time queries.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "method_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "basis_evidence_id": {
+      "description": "Canonical persisted evidence supporting the declaration. Required and non-null for declared syndication; optional for exact copies. It may be an endpoint or another record.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "relation_type"
+        ],
+        "properties": {
+          "relation_type": {
+            "const": "declared_syndication"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "basis_evidence_id"
+        ],
+        "properties": {
+          "basis_evidence_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

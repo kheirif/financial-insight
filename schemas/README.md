@@ -1,8 +1,9 @@
 # Contract schemas
 
 These JSON Schemas describe the public Python contracts in
-`src/causal_investment_engine/contracts.py` and explicitly documented adapter
-metadata inputs.
+`src/causal_investment_engine/contracts.py` and
+`src/causal_investment_engine/article_families.py`, plus explicitly documented
+adapter metadata inputs.
 
 The Python dataclasses apply additional cross-field checks that JSON Schema alone
 does not fully express, including timestamp ordering, SHA-256 content validation,
@@ -43,3 +44,29 @@ roots default to the current filing only for unamended forms. See the
 This schema introduces no persistent columns, migration, or changes to the
 existing domain-contract schemas; generated SEC metadata fits within the
 existing envelope's `metadata_json` field.
+
+`article_relationship.schema.json` and
+`article_relationship_retraction.schema.json` describe the immutable article
+relationship and withdrawal contracts persisted by migration 4. They reject
+unknown fields and require explicit observation times, model-availability times,
+and method provenance. Declared syndication requires a non-null
+`basis_evidence_id`; exact-copy relationships may omit it or supply `null`.
+Retraction fields, including the supporting evidence reference, are all required.
+
+Convert JSON enum values to `ArticleRelationType` and timestamp strings to aware
+datetimes before constructing the Python contracts. Enable JSON Schema
+`date-time` format checks for valid timestamps with explicit offsets. Python
+enforces distinct endpoints, UTF-8 text, and observation/availability ordering,
+and canonicalizes exact-copy endpoints into lexical ID order while preserving
+declared-syndication direction. The repository validates canonical persisted IDs,
+evidence visibility at observation, exact hash and raw-content equality, and
+retraction chronology and uniqueness. Schemas cannot compare those field values
+or inspect stored references. A declaration can cite an endpoint or another
+persisted record; the repository does not authenticate its content.
+
+These are additive contracts: existing evidence, source, and ingestion schemas
+remain unchanged. The derived `ArticleFamily` projection has no persistent ID
+or dedicated schema; it is reconstructed at an explicit cutoff from visible
+evidence and active links. No schema or relationship grants permission to use
+another source's content. See the [article-family API](../docs/article_families.md)
+for point-in-time behavior, retractions, transactions, and limitations.

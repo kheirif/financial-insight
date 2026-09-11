@@ -94,6 +94,9 @@ def schema_snapshot(connection: sqlite3.Connection) -> dict[str, tuple[object, .
 
 class IngestionMigrationTests(unittest.TestCase):
     def setUp(self) -> None:
+        migration_patch = patch.object(migrations, "MIGRATIONS", migrations.MIGRATIONS[:3])
+        migration_patch.start()
+        self.addCleanup(migration_patch.stop)
         self.connection = sqlite3.connect(":memory:")
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.addCleanup(self.connection.close)

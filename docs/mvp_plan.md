@@ -45,8 +45,10 @@ ingestion service now enforces explicit uses and policy validity at retrieval
 and model availability, persisting immutable adapter/policy provenance with
 evidence. Offline adapter interfaces and a concrete primary SEC filing adapter
 are implemented, including explicit amendments and synthetic end-to-end tests.
-Other source adapters and article-family clustering remain. Contract
-construction and source registration alone do not ingest evidence.
+Article-family exact-copy grouping, explicit syndication, and immutable
+retractions are implemented with point-in-time projections. Other source
+adapters remain. Contract construction and source registration alone do not
+ingest evidence.
 
 Deliverables:
 
@@ -56,7 +58,7 @@ Deliverables:
 - regulator/government source adapters;
 - company IR adapter;
 - licensed or permitted news adapter;
-- article-family and syndication clustering.
+- article-family exact-copy grouping and declared-syndication tracking (implemented).
 
 Exit gate:
 

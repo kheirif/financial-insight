@@ -43,6 +43,18 @@ amendment lineage. The accepted metadata format and scope are documented in
 `docs/sec_filing_adapter.md`; `examples/sec_filing_ingestion.py` exercises the
 complete path with synthetic content. No retrieval or content parser is added.
 
+### Article families and syndication tracking — implemented
+
+Immutable `ArticleRelationship` records distinguish verified exact raw-content
+equality from explicitly declared syndication backed by persisted evidence.
+Relationships and retractions carry their own observation and model-availability
+times. Migration 4 adds append-only persistence without changing evidence or
+source-policy records. `ArticleFamilyService` records deterministic exact-copy
+links; point-in-time family queries derive visible connected components,
+including singletons. See `docs/article_families.md` and the synthetic
+`examples/article_family_clustering.py`. No semantic matching, origin inference,
+independence weighting, or content-use permission is inferred.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -170,11 +182,12 @@ retries do not write new content or grant new permissions. The lower-level
 `append_evidence` API remains available for foundation clients and does not check
 source policy.
 
-The first concrete offline adapter, `SECFilingAdapter`, is implemented using
-synthetic fixtures. Next work should add article-family and syndication
-clustering. Company IR, regulator, and news adapters remain future work. External
+The first concrete offline adapter, `SECFilingAdapter`, and the deterministic
+article-family relationship layer are implemented using synthetic fixtures.
+Next work should add an offline company IR adapter for supplied releases and
+explicit revisions. Regulator and news adapters remain future work. External
 retrieval requires its own scoped change; do not add provider calls to the
-completed boundary or offline SEC adapter tickets.
+completed boundary, offline adapter, or article-family tickets.
 
 ## Definition of done for the first usable release
 

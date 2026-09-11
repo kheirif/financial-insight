@@ -8,6 +8,13 @@ from pathlib import Path
 import sqlite3
 from typing import Iterable, Iterator, Sequence
 
+from ..article_families import (
+    ArticleFamily,
+    ArticleRelationship,
+    ArticleRelationshipRetraction,
+    ArticleRelationType,
+    _derive_article_families,
+)
 from ..contracts import (
     CausalEdge,
     EvidenceRecord,
@@ -23,6 +30,8 @@ from ..contracts import (
     SourceTier,
     SourceType,
     SourceUse,
+    _contract_datetime_utc,
+    _require_text,
     assert_scenario_probabilities_sum_to_one,
 )
 from .errors import (
@@ -810,6 +819,231 @@ class SQLiteResearchRepository:
         query += " ORDER BY available_to_model_at, evidence_id"
         rows = self._connection.execute(query, tuple(params)).fetchall()
         return tuple(self._evidence_from_row(row) for row in rows)
+
+    def append_article_relationship(self, record: ArticleRelationship) -> AppendResult:
+        """Record dependence without merging evidence or granting source uses."""
+        if not isinstance(record, ArticleRelationship):
+            raise ValueError("record must be an ArticleRelationship")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            result = self._idempotent_or_conflict(
+                record_id=record.relationship_id,
+                record_hash=record_hash,
+                existing_hash=self._existing_hash(
+                    "article_relationships", "relationship_id", record.relationship_id
+                ),
+            )
+            if result is not None:
+                return result
+            evidence_ids = {record.evidence_id, record.related_evidence_id}
+            if record.basis_evidence_id is not None:
+                evidence_ids.add(record.basis_evidence_id)
+            self._visible_evidence_rows(tuple(sorted(evidence_ids)), record.observed_at)
+            if record.relation_type is ArticleRelationType.EXACT_COPY:
+                rows = self._connection.execute(
+                    "SELECT raw_content, content_hash FROM evidence_records "
+                    "WHERE evidence_id IN (?, ?)",
+                    (record.evidence_id, record.related_evidence_id),
+                ).fetchall()
+                if tuple(rows[0]) != tuple(rows[1]):
+                    raise ValueError("exact_copy requires identical content and hashes")
+            self._connection.execute(
+                """
+                INSERT INTO article_relationships (
+                    relationship_id, evidence_id, related_evidence_id, relation_type,
+                    observed_at, available_to_model_at, method, method_version,
+                    basis_evidence_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.relationship_id, record.evidence_id,
+                    record.related_evidence_id, record.relation_type.value,
+                    encode_datetime(record.observed_at),
+                    encode_datetime(record.available_to_model_at),
+                    record.method, record.method_version, record.basis_evidence_id,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.relationship_id, inserted=True)
+
+    def append_article_relationships(
+        self, records: tuple[ArticleRelationship, ...]
+    ) -> tuple[AppendResult, ...]:
+        """Append an entire proposed batch or roll it back on any conflict."""
+        if not isinstance(records, tuple):
+            raise ValueError("records must be a tuple of ArticleRelationship values")
+        with self._write_transaction():
+            return tuple(self.append_article_relationship(record) for record in records)
+
+    def append_article_relationship_retraction(
+        self, record: ArticleRelationshipRetraction
+    ) -> AppendResult:
+        """Withdraw a relationship only from the retraction's availability time."""
+        if not isinstance(record, ArticleRelationshipRetraction):
+            raise ValueError("record must be an ArticleRelationshipRetraction")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            result = self._idempotent_or_conflict(
+                record_id=record.retraction_id,
+                record_hash=record_hash,
+                existing_hash=self._existing_hash(
+                    "article_relationship_retractions", "retraction_id",
+                    record.retraction_id,
+                ),
+            )
+            if result is not None:
+                return result
+            parent = self.get_article_relationship(record.relationship_id)
+            if parent is None:
+                raise ReferentialIntegrityError("unknown article relationship ID")
+            if parent.available_to_model_at > record.observed_at:
+                raise PointInTimeIntegrityError(
+                    "retraction cannot precede its relationship availability"
+                )
+            self._visible_evidence_rows((record.basis_evidence_id,), record.observed_at)
+            if self.list_article_relationship_retractions(
+                relationship_id=record.relationship_id
+            ):
+                raise ImmutableRecordConflict("article relationship is already retracted")
+            self._connection.execute(
+                """
+                INSERT INTO article_relationship_retractions (
+                    retraction_id, relationship_id, observed_at, available_to_model_at,
+                    reason, method, method_version, basis_evidence_id, record_hash,
+                    inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.retraction_id, record.relationship_id,
+                    encode_datetime(record.observed_at),
+                    encode_datetime(record.available_to_model_at), record.reason,
+                    record.method, record.method_version, record.basis_evidence_id,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.retraction_id, inserted=True)
+
+    @staticmethod
+    def _article_relationship_from_row(row: sqlite3.Row) -> ArticleRelationship:
+        return ArticleRelationship(
+            relationship_id=row["relationship_id"], evidence_id=row["evidence_id"],
+            related_evidence_id=row["related_evidence_id"],
+            relation_type=ArticleRelationType(row["relation_type"]),
+            observed_at=decode_datetime(row["observed_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            method=row["method"], method_version=row["method_version"],
+            basis_evidence_id=row["basis_evidence_id"],
+        )
+
+    @staticmethod
+    def _article_cutoff(as_of: datetime | None) -> str | None:
+        return None if as_of is None else encode_datetime(
+            _contract_datetime_utc("as_of", as_of)
+        )
+
+    def get_article_relationship(
+        self, relationship_id: str, *, as_of: datetime | None = None
+    ) -> ArticleRelationship | None:
+        """Read the immutable assertion, including one later retracted."""
+        _require_text("relationship_id", relationship_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM article_relationships WHERE relationship_id = ?"
+        params: list[object] = [relationship_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, params).fetchone()
+        return None if row is None else self._article_relationship_from_row(row)
+
+    def list_article_relationships(
+        self, *, as_of: datetime | None = None, active_only: bool = False,
+        relation_type: ArticleRelationType | None = None,
+    ) -> tuple[ArticleRelationship, ...]:
+        cutoff = self._article_cutoff(as_of)
+        if not isinstance(active_only, bool):
+            raise ValueError("active_only must be a bool")
+        if relation_type is not None and not isinstance(relation_type, ArticleRelationType):
+            raise ValueError("relation_type must be an ArticleRelationType")
+        clauses: list[str] = []
+        params: list[object] = []
+        if cutoff is not None:
+            clauses.append("a.available_to_model_at <= ?")
+            params.append(cutoff)
+        if relation_type is not None:
+            clauses.append("a.relation_type = ?")
+            params.append(relation_type.value)
+        if active_only:
+            retraction_cutoff = ""
+            if cutoff is not None:
+                retraction_cutoff = " AND r.available_to_model_at <= ?"
+                params.append(cutoff)
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM article_relationship_retractions AS r "
+                "WHERE r.relationship_id = a.relationship_id" + retraction_cutoff + ")"
+            )
+        query = "SELECT a.* FROM article_relationships AS a"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY a.available_to_model_at, a.relationship_id"
+        return tuple(self._article_relationship_from_row(row) for row in
+                     self._connection.execute(query, params).fetchall())
+
+    def list_article_relationship_retractions(
+        self, *, relationship_id: str | None = None, as_of: datetime | None = None,
+    ) -> tuple[ArticleRelationshipRetraction, ...]:
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if relationship_id is not None:
+            _require_text("relationship_id", relationship_id)
+            clauses.append("relationship_id = ?")
+            params.append(relationship_id)
+        if cutoff is not None:
+            clauses.append("available_to_model_at <= ?")
+            params.append(cutoff)
+        query = "SELECT * FROM article_relationship_retractions"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY available_to_model_at, retraction_id"
+        return tuple(
+            ArticleRelationshipRetraction(
+                retraction_id=row["retraction_id"], relationship_id=row["relationship_id"],
+                observed_at=decode_datetime(row["observed_at"]),
+                available_to_model_at=decode_datetime(row["available_to_model_at"]),
+                reason=row["reason"], method=row["method"], method_version=row["method_version"],
+                basis_evidence_id=row["basis_evidence_id"],
+            )
+            for row in self._connection.execute(query, params).fetchall()
+        )
+
+    @contextmanager
+    def _read_snapshot(self) -> Iterator[None]:
+        if self._connection.in_transaction:
+            yield
+        else:
+            with self._connection:
+                self._connection.execute("BEGIN")
+                yield
+
+    def list_article_families(
+        self, *, as_of: datetime, relation_type: ArticleRelationType | None = None,
+    ) -> tuple[ArticleFamily, ...]:
+        """Derive visible connected components, including singleton evidence.
+
+        No persistent family ID, transitive origin, or independent corroboration
+        is inferred. Node and link reads share a database snapshot.
+        """
+        cutoff = _contract_datetime_utc("as_of", as_of)
+        with self._read_snapshot():
+            evidence_ids = tuple(row[0] for row in self._connection.execute(
+                "SELECT evidence_id FROM evidence_records "
+                "WHERE available_to_model_at <= ? ORDER BY evidence_id",
+                (encode_datetime(cutoff),),
+            ).fetchall())
+            relationships = self.list_article_relationships(
+                as_of=cutoff, active_only=True, relation_type=relation_type
+            )
+            return _derive_article_families(evidence_ids, relationships, as_of=cutoff)
 
     def append_event(self, event: Event) -> AppendResult:
         record_hash = immutable_record_hash(event)
