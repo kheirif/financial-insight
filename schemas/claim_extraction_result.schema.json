@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/claim_extraction_result.schema.json",
+  "title": "Supplied Claim Extraction Result",
+  "description": "A nonempty atomic batch of supplied immutable structured claims. No model or external provider is called.",
+  "$comment": "Resolve structured_claim.schema.json from this local schema directory. ClaimExtractionService.submit_json is the authoritative parser: it rejects duplicate JSON keys at every nesting level, nonfinite constants, unknown/missing fields, invalid claim contracts, and repeated claim IDs before repository writes. The repository appends the batch transactionally and verifies persisted references, exact spans, and point-in-time validity. A parent submitted in the same batch must precede its children. JSON Schema alone cannot enforce these conditions or authenticate provenance. The version is a string, not a number.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "claims"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "structured_claim.schema.json"
+      }
+    }
+  }
+}

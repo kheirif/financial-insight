@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/structured_claim.schema.json",
+  "title": "Immutable Structured Claim",
+  "description": "A supplied claim interpretation with exact persisted evidence spans, explicit lineage, three analytical knowledge times, and extraction provenance. It establishes no causal validity.",
+  "$comment": "Enable date-time format checking. Python contracts require aware datetime objects and normalize them to UTC; submit_json parses aware ISO 8601 strings. Python is authoritative for UTF-8 encodability, actual integer offsets (booleans and floats are rejected), span length/order, distinct spans, self-parent rejection, and cutoff <= generated <= available. The repository verifies canonical evidence references, stored content hashes, exact span slices, one root per family, same-family parent lineage, and evidence/parent model availability at information_cutoff. JSON Schema cannot enforce those persisted-reference or cross-field conditions, duplicate object keys, or unique claim IDs across a batch. Optional null defaults are annotations; validation does not insert values. evidence_ids is a derived Python property and is not a permitted input field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "claim_family_id",
+    "claim_type",
+    "statement",
+    "status",
+    "spans",
+    "information_cutoff",
+    "generated_at",
+    "available_to_model_at",
+    "extractor_version",
+    "model_version",
+    "prompt_version",
+    "ontology_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable caller-supplied claim identifier. Exact retries preserve the original record; reuse with a different payload fails."
+    },
+    "claim_family_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Explicit identity for one root and its linked revisions or branches. Not inferred from text or document families."
+    },
+    "claim_type": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Caller-declared claim label under ontology_version. The boundary does not resolve or validate an external ontology."
+    },
+    "statement": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Supplied claim statement. Exact evidence citations do not prove that the statement follows from the quoted text."
+    },
+    "status": {
+      "enum": [
+        "rumor",
+        "reported",
+        "corroborated",
+        "confirmed",
+        "denied",
+        "superseded"
+      ],
+      "description": "Explicit supplied status; never upgraded from source tier, corroboration count, or model agreement."
+    },
+    "spans": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/evidence_span"
+      },
+      "description": "Ordered exact citations to canonical persisted evidence. Different spans may reference the same evidence record; identical spans cannot repeat."
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest permitted knowledge time. Every cited evidence record and parent claim must be model-visible by this instant."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared extraction-result generation time, at or after information_cutoff."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared claim availability, at or after generated_at. This controls inclusive point-in-time claim queries."
+    },
+    "extractor_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared version of the extraction procedure, including a manual-label version for supplied fixtures."
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared model version, or an explicit no-model marker for manual labels."
+    },
+    "prompt_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared prompt version, or an explicit no-prompt marker for manual labels."
+    },
+    "ontology_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared ontology version. No ontology lookup is performed."
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared input snapshot provenance; the boundary does not construct or authenticate a snapshot manifest."
+    },
+    "parent_claim_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null,
+      "description": "Canonical persisted parent claim in this family, or an earlier parent in the same atomic submission; required with lineage_relation."
+    },
+    "lineage_relation": {
+      "enum": [
+        null,
+        "update",
+        "correction",
+        "denial",
+        "confirmation",
+        "supersession",
+        "refinement"
+      ],
+      "default": null,
+      "description": "Explicit claim revision relation. Translation and syndication remain outside claim lineage."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "parent_claim_id"
+        ],
+        "properties": {
+          "parent_claim_id": {
+            "type": "string"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "enum": [
+              "update",
+              "correction",
+              "denial",
+              "confirmation",
+              "supersession",
+              "refinement"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_claim_id"
+        ],
+        "properties": {
+          "parent_claim_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "denied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "denied"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "confirmation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "confirmed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "supersession"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "superseded"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "evidence_span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "start",
+        "end",
+        "quote"
+      ],
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Canonical persisted evidence ID, not an ingestion alias."
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Inclusive zero-based Unicode codepoint offset in exact raw_content. Not a byte, token, or UTF-16 offset."
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Exclusive Unicode codepoint offset; must exceed start and remain within raw_content."
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Exact raw_content[start:end], preserving whitespace, Unicode, normalization form, and line endings."
+        }
+      }
+    }
+  }
+}

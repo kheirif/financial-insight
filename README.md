@@ -49,6 +49,13 @@ declared-syndication relationships. Later discoveries and retractions affect
 projections from their model-availability time onward. Source records and licensing
 remain separate. See the [article-family API](docs/article_families.md).
 
+`ClaimExtractionService` now validates supplied structured claims with exact
+evidence spans, immutable correction/denial lineage, and explicit extraction
+provenance. Whole batches persist atomically and remain hidden until each claim's
+model availability. See the [claim contract and synthetic replay](docs/structured_claims.md).
+These checks validate citations and audit behavior; automated extraction and
+semantic verification remain future work.
+
 ## Design principles
 
 ### Point-in-time integrity
@@ -104,6 +111,7 @@ src/causal_investment_engine/           Python package
   regulator_government.py               Offline notices and government release adapter
   news.py                               Offline supplied-news adapter
   article_families.py                    Immutable relationships and exact-copy grouping
+  claims.py                              Structured claims and supplied JSON boundary
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -130,6 +138,7 @@ python examples/deterministic_ingestion.py
 python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
+python examples/structured_claim_extraction.py
 ```
 
 The [system walkthrough](examples/system_walkthrough.py) prints reproducible JSON
@@ -204,9 +213,9 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Immutable structured claims and validation of supplied extraction results.
-2. Structured claim extraction with human labels and schema validation.
-3. Entity resolution against the semiconductor ontology.
+1. Versioned entity registry and explicit, evidence-backed claim-mention links.
+2. Entity resolution against the semiconductor ontology, preserving ambiguity.
+3. Automated extraction with human labels and frozen holdout evaluation.
 4. Temporal causal graph and edge-review workflow.
 5. Historical event replay, controls, placebos, and causal refutation.
 6. Bayesian scenario calibration and company-driver translation.

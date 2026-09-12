@@ -30,7 +30,8 @@ The repository rejects evidence unavailable at `information_cutoff`.
 
 All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
 `Scenario`, `Forecast`, `SourceDefinition`, `IngestionEnvelope`,
-`ArticleRelationship`, `ArticleRelationshipRetraction`, and `ArticleFamily`) require
+`ArticleRelationship`, `ArticleRelationshipRetraction`, `ArticleFamily`, and
+`StructuredClaim`) require
 timezone-aware datetime inputs and normalize them to UTC before ordering or
 context comparisons. Optional timestamps remain `None` when omitted. The four
 source timestamps retain their distinct meanings.
@@ -424,6 +425,22 @@ record is included, even if it is a singleton. Components have no persistent
 family ID and imply neither a verified origin nor independent corroboration.
 See [the complete public API, time semantics, and limitations](article_families.md).
 
+### Structured claims
+
+Migration 5 adds `structured_claims` for immutable supplied statement/type/status
+declarations. Each record includes exact Unicode code-point spans into canonical
+persisted evidence, explicit parent/family lineage, and extractor/model/prompt/
+ontology/data-snapshot provenance. Source timestamps remain on evidence records.
+Claim timestamps obey `information_cutoff <= generated_at <= available_to_model_at`.
+Evidence and parent claims must already be visible at the cutoff. Queries filter
+on the claim's own model availability; corrections never rewrite earlier rows.
+
+`append_claim`, atomic `append_claims`, `get_claim`, and `list_claims` are additive
+repository APIs. `ClaimExtractionService` accepts typed records or strict versioned
+JSON, with no external calls. The complete public contract, transaction behavior,
+single-root family rules, SQL enforcement limits, and citation semantics are in
+[the structured claims specification](structured_claims.md).
+
 ### `events` and `event_evidence`
 
 An event is a point-in-time interpretation of one or more persisted evidence records. Evidence order is retained for deterministic reconstruction.
@@ -493,6 +510,12 @@ Migration 4 (`article_family_relationships`) adds relationship and retraction
 tables, indexes, and insertion/mutation guards. Migrations 1–3 and existing audit
 rows, hashes, and ledger entries are unchanged. No relationships are backfilled
 or inferred from legacy families. New public contracts are additive.
+
+Migration 5 (`structured_claims`) adds claim rows with embedded immutable span
+payloads, indexes, and insertion/mutation guards. Migrations 1–4 and all previous
+audit rows, hashes, and migration ledger entries remain unchanged. No claims are
+inferred or backfilled from old evidence or event records. Existing event,
+scenario, and forecast contracts remain unchanged.
 
 After a migration has reached a shared branch:
 

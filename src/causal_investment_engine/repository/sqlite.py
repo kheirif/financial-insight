@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+import json
 from math import isclose
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,7 @@ from ..article_families import (
     ArticleRelationType,
     _derive_article_families,
 )
+from ..claims import EvidenceSpan, StructuredClaim
 from ..contracts import (
     CausalEdge,
     EvidenceRecord,
@@ -1044,6 +1046,179 @@ class SQLiteResearchRepository:
                 as_of=cutoff, active_only=True, relation_type=relation_type
             )
             return _derive_article_families(evidence_ids, relationships, as_of=cutoff)
+
+    def append_claim(self, record: StructuredClaim) -> AppendResult:
+        """Persist a supplied claim after verifying every cited evidence span.
+
+        Offsets are Python Unicode code-point positions in the exact stored
+        text, including embedded NULs. These checks establish citation location
+        and point-in-time availability, not semantic entailment or claim truth.
+        Raw SQL writes do not receive this span validation.
+        """
+        if not isinstance(record, StructuredClaim):
+            raise ValueError("record must be a StructuredClaim")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            existing = self.get_claim(record.claim_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.claim_id,
+                record_hash=record_hash,
+                existing_hash=(
+                    None if existing is None else immutable_record_hash(existing)
+                ),
+            )
+            if result is not None:
+                return result
+
+            evidence_by_id: dict[str, EvidenceRecord] = {}
+            for evidence_id in record.evidence_ids:
+                evidence = self.get_evidence(evidence_id)
+                if evidence is None:
+                    raise ReferentialIntegrityError(
+                        f"unknown canonical evidence ID: {evidence_id}"
+                    )
+                if evidence.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError(
+                        f"evidence {evidence_id!r} was unavailable at the information cutoff"
+                    )
+                evidence_by_id[evidence_id] = evidence
+            for span in record.spans:
+                content = evidence_by_id[span.evidence_id].raw_content
+                if span.end > len(content) or content[span.start:span.end] != span.quote:
+                    raise ReferentialIntegrityError(
+                        f"evidence span does not match stored content for {span.evidence_id!r}"
+                    )
+
+            if record.parent_claim_id is None:
+                family_root = self._connection.execute(
+                    "SELECT claim_id FROM structured_claims WHERE claim_family_id = ? "
+                    "AND parent_claim_id IS NULL",
+                    (record.claim_family_id,),
+                ).fetchone()
+                if family_root is not None:
+                    raise ImmutableRecordConflict(
+                        "claim family already has a root; revisions require an explicit parent"
+                    )
+            else:
+                parent = self.get_claim(record.parent_claim_id)
+                if parent is None:
+                    raise ReferentialIntegrityError("unknown parent claim ID")
+                if parent.claim_family_id != record.claim_family_id:
+                    raise ReferentialIntegrityError("parent claim belongs to another family")
+                if parent.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError(
+                        "parent claim was unavailable at the information cutoff"
+                    )
+
+            spans_json = json.dumps(
+                [
+                    {"evidence_id": span.evidence_id, "start": span.start,
+                     "end": span.end, "quote": span.quote}
+                    for span in record.spans
+                ],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            self._connection.execute(
+                """
+                INSERT INTO structured_claims (
+                    claim_id, claim_family_id, claim_type, statement, status,
+                    spans_json, information_cutoff, generated_at, available_to_model_at,
+                    extractor_version, model_version, prompt_version, ontology_version,
+                    data_snapshot_id, parent_claim_id, lineage_relation, record_hash,
+                    inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.claim_id, record.claim_family_id, record.claim_type,
+                    record.statement, record.status.value, spans_json,
+                    encode_datetime(record.information_cutoff),
+                    encode_datetime(record.generated_at),
+                    encode_datetime(record.available_to_model_at),
+                    record.extractor_version, record.model_version,
+                    record.prompt_version, record.ontology_version,
+                    record.data_snapshot_id, record.parent_claim_id,
+                    None if record.lineage_relation is None else record.lineage_relation.value,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.claim_id, inserted=True)
+
+    def append_claims(
+        self, records: tuple[StructuredClaim, ...]
+    ) -> tuple[AppendResult, ...]:
+        """Append a supplied ordered batch atomically; parents must precede children."""
+        if not isinstance(records, tuple) or not records or any(
+            not isinstance(record, StructuredClaim) for record in records
+        ):
+            raise ValueError("records must be a non-empty tuple of StructuredClaim values")
+        if len({record.claim_id for record in records}) != len(records):
+            raise ValueError("records must have unique claim IDs")
+        with self._write_transaction():
+            return tuple(self.append_claim(record) for record in records)
+
+    @staticmethod
+    def _claim_from_row(row: sqlite3.Row) -> StructuredClaim:
+        span_values = json.loads(row["spans_json"])
+        span_fields = {"evidence_id", "start", "end", "quote"}
+        if not isinstance(span_values, list) or any(
+            not isinstance(value, dict) or set(value) != span_fields
+            for value in span_values
+        ):
+            raise ValueError("stored spans_json must contain exact EvidenceSpan objects")
+        record = StructuredClaim(
+            claim_id=row["claim_id"], claim_family_id=row["claim_family_id"],
+            claim_type=row["claim_type"], statement=row["statement"],
+            status=EvidenceStatus(row["status"]),
+            spans=tuple(EvidenceSpan(**value) for value in span_values),
+            information_cutoff=decode_datetime(row["information_cutoff"]),
+            generated_at=decode_datetime(row["generated_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            extractor_version=row["extractor_version"], model_version=row["model_version"],
+            prompt_version=row["prompt_version"], ontology_version=row["ontology_version"],
+            data_snapshot_id=row["data_snapshot_id"], parent_claim_id=row["parent_claim_id"],
+            lineage_relation=(None if row["lineage_relation"] is None
+                              else LineageRelation(row["lineage_relation"])),
+        )
+        if immutable_record_hash(record) != row["record_hash"]:
+            raise ImmutableRecordConflict("stored claim does not match its immutable hash")
+        return record
+
+    def get_claim(
+        self, claim_id: str, *, as_of: datetime | None = None
+    ) -> StructuredClaim | None:
+        """Return one model-visible audit record, including later revised records."""
+        _require_text("claim_id", claim_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM structured_claims WHERE claim_id = ?"
+        params: list[object] = [claim_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._claim_from_row(row)
+
+    def list_claims(
+        self, *, claim_family_id: str | None = None, as_of: datetime | None = None
+    ) -> tuple[StructuredClaim, ...]:
+        """Return visible history; later corrections never hide earlier assertions."""
+        if claim_family_id is not None:
+            _require_text("claim_family_id", claim_family_id)
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if claim_family_id is not None:
+            clauses.append("claim_family_id = ?")
+            params.append(claim_family_id)
+        if cutoff is not None:
+            clauses.append("available_to_model_at <= ?")
+            params.append(cutoff)
+        query = "SELECT * FROM structured_claims"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY available_to_model_at, generated_at, claim_id"
+        rows = self._connection.execute(query, tuple(params)).fetchall()
+        return tuple(self._claim_from_row(row) for row in rows)
 
     def append_event(self, event: Event) -> AppendResult:
         record_hash = immutable_record_hash(event)

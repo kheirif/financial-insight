@@ -32,6 +32,7 @@ Read these files before changing behavior:
 ## Repository discipline
 
 - Work on a feature branch; do not commit directly to `main`.
+- After each scoped ticket passes required local validation and CI on the tested PR head, merge it to `main` before starting the next ticket. Do not leave passing work in draft for another confirmation.
 - Keep commits focused and explain schema or contract changes.
 - Existing public contracts may change only when the task requires it and tests/documentation are updated in the same change.
 - New persistent fields require a forward-only migration.
@@ -62,8 +63,8 @@ For every behavior change:
 
 ## Current foundation
 
-The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented.
+The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented. Immutable structured claims and the deterministic boundary for supplied extraction results now verify exact evidence spans and extraction provenance.
 
 ## Next scoped ticket
 
-Implement immutable structured claim records and a deterministic boundary for supplied extraction results, following `CODEX.md`. Require persisted evidence IDs, verified evidence spans, point-in-time validation, and extraction provenance. Use synthetic labeled fixtures. Do not add external model/provider calls, infer causal validity, or introduce brokerage execution.
+Implement a versioned entity registry and explicit claim-mention links, following `CODEX.md`. Preserve point-in-time availability and ontology provenance; require persisted claim/evidence references and verified mention spans. Keep unresolved or ambiguous mentions explicit. Use synthetic fixtures. Do not add external model/provider calls, infer identity from a ticker alone, infer causal validity, or introduce brokerage execution.

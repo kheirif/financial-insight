@@ -75,6 +75,16 @@ Exit gate:
 
 ## Milestone 2 — Structured event extraction
 
+Status: **claim storage and the supplied-result validation boundary implemented**.
+Immutable structured claims retain exact evidence spans, status/type declarations,
+lineage, and extractor/model/prompt/ontology/snapshot provenance. Migration 5 adds
+append-only claim persistence. Typed and strict JSON batches use the same atomic
+validation path. A synthetic labeled replay checks corrections, denials, later
+confirmations, and delayed model availability. This is not an automated extractor
+or a measured precision/recall result. Next is a versioned entity registry and
+explicit claim-mention links; automated extraction and frozen holdout evaluation
+remain open deliverables.
+
 Deliverables:
 
 - schema-constrained event extractor;

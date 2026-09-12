@@ -29,6 +29,7 @@ from .sec_filings import SECFilingAdapter
 from .company_ir import CompanyIRAdapter
 from .regulator_government import RegulatorGovernmentAdapter
 from .news import NewsProviderAdapter
+from .claims import ClaimExtractionService, EvidenceSpan, StructuredClaim
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -44,9 +45,11 @@ __all__ = [
     "ArticleRelationshipRetraction",
     "ArticleRelationType",
     "CausalEdge",
+    "ClaimExtractionService",
     "CompanyIRAdapter",
     "CompanyIRIngestionAdapter",
     "EvidenceRecord",
+    "EvidenceSpan",
     "EvidenceStatus",
     "Event",
     "Forecast",
@@ -68,5 +71,6 @@ __all__ = [
     "SourceTier",
     "SourceType",
     "SourceUse",
+    "StructuredClaim",
     "SQLiteResearchRepository",
 ]

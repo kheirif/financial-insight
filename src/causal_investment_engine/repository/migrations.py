@@ -660,6 +660,98 @@ _ARTICLE_FAMILY_STATEMENTS = (
 )
 
 
+_STRUCTURED_CLAIM_STATEMENTS = (
+    """
+    CREATE TABLE structured_claims (
+        claim_id TEXT PRIMARY KEY NOT NULL,
+        claim_family_id TEXT NOT NULL,
+        claim_type TEXT NOT NULL,
+        statement TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+            'rumor', 'reported', 'corroborated', 'confirmed', 'denied', 'superseded'
+        )),
+        spans_json TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        extractor_version TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        prompt_version TEXT NOT NULL,
+        ontology_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        parent_claim_id TEXT REFERENCES structured_claims(claim_id) ON DELETE RESTRICT,
+        lineage_relation TEXT CHECK (lineage_relation IN (
+            'update', 'correction', 'denial', 'confirmation', 'supersession', 'refinement'
+        )),
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (length(CAST(claim_id AS BLOB)) > 0 AND length(CAST(claim_family_id AS BLOB)) > 0),
+        CHECK (length(CAST(claim_type AS BLOB)) > 0 AND length(CAST(statement AS BLOB)) > 0),
+        CHECK (length(CAST(extractor_version AS BLOB)) > 0 AND length(CAST(model_version AS BLOB)) > 0),
+        CHECK (length(CAST(prompt_version AS BLOB)) > 0 AND length(CAST(ontology_version AS BLOB)) > 0),
+        CHECK (length(CAST(data_snapshot_id AS BLOB)) > 0),
+        CHECK (information_cutoff <= generated_at),
+        CHECK (generated_at <= available_to_model_at),
+        CHECK ((parent_claim_id IS NULL) = (lineage_relation IS NULL)),
+        CHECK (parent_claim_id IS NULL OR claim_id <> parent_claim_id),
+        CHECK ((status = 'denied') = (COALESCE(lineage_relation, '') = 'denial')),
+        CHECK (COALESCE(lineage_relation, '') <> 'confirmation' OR status = 'confirmed'),
+        CHECK (COALESCE(lineage_relation, '') <> 'supersession' OR status = 'superseded')
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_claim_family_root
+        ON structured_claims(claim_family_id) WHERE parent_claim_id IS NULL
+    """,
+    """
+    CREATE INDEX idx_claims_available
+        ON structured_claims(available_to_model_at, generated_at, claim_id)
+    """,
+    """
+    CREATE INDEX idx_claims_family_available
+        ON structured_claims(claim_family_id, available_to_model_at, generated_at, claim_id)
+    """,
+    """
+    CREATE INDEX idx_claims_parent ON structured_claims(parent_claim_id)
+    """,
+    """
+    CREATE TRIGGER structured_claims_reject_conflicting_insert
+    BEFORE INSERT ON structured_claims
+    WHEN EXISTS (
+        SELECT 1 FROM structured_claims
+        WHERE claim_id = NEW.claim_id
+           OR (NEW.parent_claim_id IS NULL AND parent_claim_id IS NULL
+               AND claim_family_id = NEW.claim_family_id)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'structured_claims is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER structured_claims_require_existing_parent
+    BEFORE INSERT ON structured_claims
+    WHEN NEW.parent_claim_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM structured_claims
+        WHERE claim_id = NEW.parent_claim_id AND claim_family_id = NEW.claim_family_id
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'claim parent must already exist in the same family');
+    END
+    """,
+    """
+    CREATE TRIGGER structured_claims_reject_future_parent
+    BEFORE INSERT ON structured_claims
+    WHEN EXISTS (
+        SELECT 1 FROM structured_claims
+        WHERE claim_id = NEW.parent_claim_id AND available_to_model_at > NEW.information_cutoff
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'claim parent was unavailable at the information cutoff');
+    END
+    """,
+) + _immutable_triggers("structured_claims")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -685,6 +777,11 @@ MIGRATIONS = (
         version=4,
         name="article_family_relationships",
         statements=_ARTICLE_FAMILY_STATEMENTS,
+    ),
+    Migration(
+        version=5,
+        name="structured_claims",
+        statements=_STRUCTURED_CLAIM_STATEMENTS,
     ),
 )
 

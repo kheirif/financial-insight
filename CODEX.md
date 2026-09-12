@@ -90,6 +90,19 @@ with persisted basis evidence. See `docs/news_provider_adapter.md` and the
 extended system walkthrough. Licensing remains governed by pinned source policies.
 No content retrieval, source authentication, extraction, or migration is added.
 
+### Structured claims and supplied extraction boundary — implemented
+
+`StructuredClaim` stores supplied statement/type/status declarations with exact
+`EvidenceSpan` citations, explicit claim lineage, and extractor/model/prompt/
+ontology/snapshot provenance. `ClaimExtractionService` validates typed batches or
+strict versioned JSON and persists the whole submission transactionally.
+Migration 5 adds immutable claim storage. Evidence and parent claims must be
+visible at the information cutoff; the new claim remains hidden until its own
+model availability. See `docs/structured_claims.md` and the synthetic labeled
+`examples/structured_claim_extraction.py`. Citation checks establish exact text
+locations, not semantic entailment, extraction accuracy, or causal validity.
+No model or provider calls are made, and existing audit rows are unchanged.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -219,11 +232,14 @@ source policy.
 
 The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`,
 `RegulatorGovernmentAdapter`, and `NewsProviderAdapter`, and the deterministic
-article-family relationship layer use synthetic fixtures. Next work should add
-immutable structured claim records and a deterministic boundary for supplied
-extraction results, with verified evidence spans, persisted evidence IDs,
-point-in-time validation, and extraction provenance. Use synthetic labeled
-fixtures; external model calls require a separately scoped change. External
+article-family relationship layer use synthetic fixtures. Structured claim
+storage and validation of supplied extraction results are also implemented.
+Next work should add a versioned entity registry and explicit claim-mention links,
+with persisted claim/evidence references, exact mention spans, point-in-time
+availability, and ontology provenance. Preserve unresolved and ambiguous mentions;
+do not infer identity from a ticker alone. Use synthetic fixtures. Automated
+extraction and its frozen holdout evaluation remain separate work; external model
+calls require a separately scoped change. External
 retrieval requires its own scoped change; do not add provider calls to the
 completed boundary, offline adapter, or article-family tickets.
 
@@ -247,4 +263,5 @@ python examples/deterministic_ingestion.py
 python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
+python examples/structured_claim_extraction.py
 ```

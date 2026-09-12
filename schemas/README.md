@@ -5,6 +5,17 @@ These JSON Schemas describe the public Python contracts in
 `src/causal_investment_engine/article_families.py`, plus explicitly documented
 adapter metadata inputs.
 
+`structured_claim.schema.json` describes the immutable claim record and its
+exact evidence spans. `claim_extraction_result.schema.json` wraps one or more
+claims in a version-1 JSON submission for `ClaimExtractionService.submit_json`.
+The service rejects duplicate JSON keys, unknown fields, non-JSON numeric
+constants, and duplicate claim IDs. Enable `date-time` format validation in a
+JSON Schema validator. Python additionally checks exact integer types, Unicode
+quote lengths, UTF-8 text, chronology, and self references; persistence checks
+canonical evidence, exact slices, model visibility, and claim-family lineage.
+Migration 5 adds storage without changing old domain schemas. See
+[the structured claim specification](../docs/structured_claims.md).
+
 The Python dataclasses apply additional cross-field checks that JSON Schema alone
 does not fully express, including timestamp ordering, SHA-256 content validation,
 scenario-set probability totals, and ordered numerical ranges. Treat successful
