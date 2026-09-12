@@ -50,3 +50,4 @@ jobs:
           python examples/deterministic_ingestion.py
           python examples/sec_filing_ingestion.py
           python examples/article_family_clustering.py
+          python examples/system_walkthrough.py

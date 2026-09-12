@@ -55,6 +55,30 @@ including singletons. See `docs/article_families.md` and the synthetic
 `examples/article_family_clustering.py`. No semantic matching, origin inference,
 independence weighting, or content-use permission is inferred.
 
+### Offline company IR adapter — implemented
+
+`CompanyIRAdapter` normalizes supplied company releases and explicit revisions
+into ingestion envelopes. Source, issuer, release, and observation-version
+identities are caller declarations; URLs and release text are preserved. New
+releases can link to an explicit family root, and same-release revisions require
+a new version and parent. See `docs/company_ir_adapter.md` for the metadata
+contract and `examples/system_walkthrough.py` for a synthetic integration replay
+through both adapters, events, a causal hypothesis, and four horizon-specific
+scenario/forecast sets. Analytical values in that walkthrough are manual fixtures.
+No entity resolution, retrieval, extraction, or new persistence fields are added.
+
+### Offline regulator/government adapter — implemented
+
+`RegulatorGovernmentAdapter` normalizes supplied notices and government releases
+under an explicit regulator or government category. Stable source, authority,
+jurisdiction, and document identities preserve linked revisions and statistical
+vintages. An optional effective civil date remains separate from publication,
+update, retrieval, and model availability; neither a future-effective notice nor
+a retroactive correction changes historical visibility. See
+`docs/regulator_government_adapter.md`. The synthetic system walkthrough includes
+both categories and verifies that later revisions cannot enter earlier forecasts.
+No retrieval, legal interpretation, category authentication, or migration is added.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -182,10 +206,11 @@ retries do not write new content or grant new permissions. The lower-level
 `append_evidence` API remains available for foundation clients and does not check
 source policy.
 
-The first concrete offline adapter, `SECFilingAdapter`, and the deterministic
-article-family relationship layer are implemented using synthetic fixtures.
-Next work should add an offline company IR adapter for supplied releases and
-explicit revisions. Regulator and news adapters remain future work. External
+The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`, and
+`RegulatorGovernmentAdapter`, and the deterministic article-family relationship
+layer use synthetic fixtures. Next work should add an offline news adapter for
+supplied permitted content and explicit revisions, preserving licensing and
+provider provenance without inferring independent corroboration. External
 retrieval requires its own scoped change; do not add provider calls to the
 completed boundary, offline adapter, or article-family tickets.
 
@@ -205,4 +230,8 @@ python -m compileall -q src tests examples
 PYTHONPATH=src python -m unittest discover -s tests -v
 python -m pip install --no-deps --no-build-isolation -e .
 python examples/point_in_time_repository.py
+python examples/deterministic_ingestion.py
+python examples/sec_filing_ingestion.py
+python examples/article_family_clustering.py
+python examples/system_walkthrough.py
 ```

@@ -20,10 +20,17 @@ may not include it. No runtime third-party dependency is currently required.
 ```bash
 python -m compileall -q src tests examples
 PYTHONPATH=src python -m unittest discover -s tests -v
+python -m pip install --no-deps --no-build-isolation -e .
 python examples/point_in_time_repository.py
+python examples/deterministic_ingestion.py
+python examples/sec_filing_ingestion.py
+python examples/article_family_clustering.py
+python examples/system_walkthrough.py
 ```
 
 GitHub Actions runs the same core checks on Python 3.11, 3.12, and 3.13.
+The system walkthrough emits JSON from synthetic fixtures; see
+[system validation](system_validation.md) for interpretation and saved results.
 
 ## Branch workflow
 

@@ -277,6 +277,27 @@ It uses existing envelope fields and `metadata_json`; no new persistence fields,
 migration, or changes to existing domain-contract fields are required. External
 provider retrieval remains outside these adapters.
 
+`CompanyIRAdapter` also implements offline normalization for supplied company
+releases and explicit revisions. Its [metadata contract](company_ir_adapter.md)
+defines opaque caller-supplied issuer/release identities, preserved URLs, and
+explicit root/parent lineage. It adds a Python export and an input JSON Schema;
+generated company metadata uses the existing envelope `metadata_json` field.
+No existing domain fields, persistent columns, or migrations change. These
+adapters do not authenticate source ownership or resolve issuer identity.
+
+`RegulatorGovernmentAdapter` adds offline normalization under an explicitly
+configured `SourceType.REGULATOR` or `SourceType.GOVERNMENT`. Its
+[metadata contract](regulator_government_adapter.md) scopes document identities
+by source, authority, and jurisdiction, and requires explicit revision lineage.
+An optional `effective_date` is a civil date declaration, retained in existing
+envelope metadata. It supplies no publication or knowledge timestamp and never
+changes `as_of` visibility. Government reference periods and statistical vintages
+remain explicit provider metadata and document/version declarations. The class,
+package export, and input schema are additive; no persistent columns, domain
+fields, or migrations change. The current ingestion boundary checks source
+policy and uses but does not cross-check an adapter's category against the
+registered `source_type` or authenticate the issuing authority.
+
 For example, with synthetic policy and document metadata only:
 
 ```python

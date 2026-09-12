@@ -32,8 +32,13 @@ explicit uses, and atomically persists evidence plus adapter/licensing provenanc
 Exact duplicates return a canonical evidence ID; corrections retain lineage.
 The offline `SECFilingAdapter` normalizes supplied primary 10-K, 10-Q, and 8-K
 documents and their amendments using explicit timestamps and lineage. See its
-[metadata contract and example](docs/sec_filing_adapter.md). Adapter interfaces
-also cover company IR, regulator, and news sources. See [the registry
+[metadata contract and example](docs/sec_filing_adapter.md). The offline
+`CompanyIRAdapter` handles supplied company releases and linked revisions; see
+its [metadata contract](docs/company_ir_adapter.md). `RegulatorGovernmentAdapter`
+handles supplied notices and government releases with authority/jurisdiction
+identities and explicit revisions. It preserves effective dates independently of
+model availability; see its [metadata contract](docs/regulator_government_adapter.md).
+A news adapter remains on the roadmap. See [the registry
 API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
 Article-family queries now group evidence through immutable exact-copy and
@@ -92,6 +97,8 @@ src/causal_investment_engine/           Python package
   ingestion.py                          Deterministic source-policy boundary
   adapters.py                           Offline adapter interfaces
   sec_filings.py                        Concrete offline SEC filing adapter
+  company_ir.py                         Concrete offline company release adapter
+  regulator_government.py               Offline notices and government release adapter
   article_families.py                    Immutable relationships and exact-copy grouping
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
@@ -118,7 +125,17 @@ python examples/point_in_time_repository.py
 python examples/deterministic_ingestion.py
 python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
+python examples/system_walkthrough.py
 ```
+
+The [system walkthrough](examples/system_walkthrough.py) prints reproducible JSON
+results from a temporary SQLite database, including a four-update event replay,
+integrity checks, evidence IDs, and 12 stored forecast fixtures across four
+horizons. Later regulator notices and statistical revisions demonstrate that
+effective dates do not change the information available to earlier forecasts.
+Its probabilities and financial ranges are hand-authored synthetic
+inputs. It exercises integration and auditability; it does not evaluate investment
+performance. See [the system validation guide](docs/system_validation.md).
 
 ## Minimal usage
 
@@ -181,7 +198,7 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Additional offline company IR, regulator, and news adapters.
+1. Offline news adapter preserving permitted uses, provider provenance, and revisions.
 2. Structured claim extraction with human labels and schema validation.
 3. Entity resolution against the semiconductor ontology.
 4. Temporal causal graph and edge-review workflow.
