@@ -26,6 +26,8 @@ from .contracts import (
 from .repository import IngestionPolicyError, SQLiteResearchRepository
 from .ingestion import IngestionService
 from .sec_filings import SECFilingAdapter
+from .company_ir import CompanyIRAdapter
+from .regulator_government import RegulatorGovernmentAdapter
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -41,6 +43,7 @@ __all__ = [
     "ArticleRelationshipRetraction",
     "ArticleRelationType",
     "CausalEdge",
+    "CompanyIRAdapter",
     "CompanyIRIngestionAdapter",
     "EvidenceRecord",
     "EvidenceStatus",
@@ -54,6 +57,7 @@ __all__ = [
     "LicenseClass",
     "LineageRelation",
     "NewsProviderIngestionAdapter",
+    "RegulatorGovernmentAdapter",
     "RegulatorIngestionAdapter",
     "SECIngestionAdapter",
     "SECFilingAdapter",

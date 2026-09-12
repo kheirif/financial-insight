@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/regulator_government_metadata.schema.json",
+  "title": "Offline Regulator/Government Adapter Metadata",
+  "description": "JSON metadata accepted by RegulatorGovernmentAdapter.to_envelope. Raw UTF-8 text is passed separately. Source category is an explicit constructor argument, not an input metadata key. Identities, document types, and effective dates are caller declarations; no authentication, legal interpretation, or ingestion permission is established.",
+  "$comment": "Python also accepts aware datetime objects, enum members, and list/tuple requested uses. It additionally checks exact integer types, root/current equality, parsed URL hostname and port, timestamp ordering, non-self parents, embedded JSON, and UTF-8 text. Enable format checks for date and date-time strings. Defaults are annotations and are not inserted by JSON Schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_id",
+    "source_version_id",
+    "authority_id",
+    "jurisdiction",
+    "document_id",
+    "document_type",
+    "canonical_url",
+    "title",
+    "evidence_status",
+    "first_published_at",
+    "retrieved_at",
+    "available_to_model_at",
+    "requested_uses"
+  ],
+  "properties": {
+    "source_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "source_version_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "authority_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied authority identity, retained exactly. No authority resolution or authentication."
+    },
+    "jurisdiction": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied jurisdiction identity, retained exactly; no country-code inference or normalization."
+    },
+    "document_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied document identity, retained exactly."
+    },
+    "document_type": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Explicit descriptive document type, retained exactly without legal or claim-state interpretation."
+    },
+    "canonical_url": {
+      "type": "string",
+      "description": "Absolute HTTP(S) locator, preserved exactly. Credentials, literal whitespace, and C0/C1 controls are rejected. Python also checks parsed hostname and port; no URL is contacted or authenticated.",
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@]+([/?#].*)?$",
+      "not": {
+        "pattern": "[\\s\u0000-\u001f\u007f-\u009f]"
+      }
+    },
+    "title": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "evidence_status": {
+      "enum": ["rumor", "reported", "corroborated", "confirmed", "denied", "superseded"]
+    },
+    "first_published_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "retrieved_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "available_to_model_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "requested_uses": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["raw_storage", "internal_research", "redistribution"]
+      },
+      "contains": {
+        "const": "raw_storage"
+      }
+    },
+    "last_updated_at": {
+      "oneOf": [
+        {"$ref": "#/$defs/awareTimestamp"},
+        {"type": "null"}
+      ],
+      "default": null
+    },
+    "effective_date": {
+      "description": "Explicit civil date retained as metadata only, without timezone inference or conversion into a timestamp. May precede or follow publication. Does not determine evidence availability or legal applicability.",
+      "oneOf": [
+        {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date"},
+        {"type": "null"}
+      ],
+      "default": null
+    },
+    "language": {
+      "$ref": "#/$defs/nonblankText",
+      "default": "en"
+    },
+    "metadata_json": {
+      "description": "Exact provider-supplied JSON object string, nested as provider_metadata_json in generated metadata. Content keywords are annotations; Python validates the embedded JSON.",
+      "type": "string",
+      "minLength": 2,
+      "pattern": "\\S",
+      "contentMediaType": "application/json",
+      "contentSchema": {"type": "object"},
+      "default": "{}"
+    },
+    "document_version": {
+      "description": "Explicit observation version for this document. Python requires an integer and rejects booleans and floats.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "root_document_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Defaults to document_id when omitted; explicit null is rejected. A different root requires a parent and relation. A root equal to document_id at version 1 forbids a parent. Python checks these field comparisons."
+    },
+    "parent_evidence_id": {
+      "oneOf": [
+        {"$ref": "#/$defs/nonblankText"},
+        {"type": "null"}
+      ],
+      "default": null
+    },
+    "lineage_relation": {
+      "enum": [
+        "update", "correction", "denial", "confirmation", "supersession",
+        "refinement", "translation", "syndication", null
+      ],
+      "default": null
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["parent_evidence_id"],
+        "properties": {"parent_evidence_id": {"type": "string"}}
+      },
+      "then": {
+        "required": ["lineage_relation"],
+        "properties": {"lineage_relation": {"type": "string"}}
+      },
+      "else": {
+        "properties": {"lineage_relation": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "not": {"required": ["root_document_id"]},
+        "properties": {"document_version": {"const": 1}}
+      },
+      "then": {
+        "properties": {
+          "parent_evidence_id": {"type": "null"},
+          "lineage_relation": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["document_version"],
+        "properties": {"document_version": {"minimum": 2}}
+      },
+      "then": {
+        "required": ["parent_evidence_id", "lineage_relation"],
+        "properties": {
+          "parent_evidence_id": {"type": "string"},
+          "lineage_relation": {"type": "string"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"evidence_status": {"const": "denied"}}
+      },
+      "then": {
+        "required": ["parent_evidence_id", "lineage_relation"],
+        "properties": {
+          "parent_evidence_id": {"type": "string"},
+          "lineage_relation": {"const": "denial"}
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["lineage_relation"],
+        "properties": {"lineage_relation": {"const": "denial"}}
+      },
+      "then": {
+        "properties": {"evidence_status": {"const": "denied"}}
+      }
+    }
+  ],
+  "$defs": {
+    "nonblankText": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "awareTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

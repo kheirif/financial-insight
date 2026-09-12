@@ -45,6 +45,22 @@ This schema introduces no persistent columns, migration, or changes to the
 existing domain-contract schemas; generated SEC metadata fits within the
 existing envelope's `metadata_json` field.
 
+`company_ir_metadata.schema.json` describes the JSON metadata accepted by
+`CompanyIRAdapter.to_envelope`, with raw content passed separately. It requires
+explicit source-policy, opaque issuer/release identities, a supplied HTTP(S)
+locator, observation times, status, and uses. It rejects unknown keys and checks
+parent/relation pairing, version-dependent parent requirements, and denial
+status/lineage agreement. Python also accepts aware datetimes, enum members,
+and requested-use tuples. Enable format validation for JSON timestamps.
+
+Python additionally checks root/current identity comparisons, parsed URL
+hostname and port, timestamp ordering, non-self parents, exact integer types,
+UTF-8 text, and embedded provider JSON. A schema-valid input alone neither
+authenticates a release nor grants storage permission. This additive adapter
+uses existing envelope fields and metadata without new migrations or changes
+to existing domain-contract schemas. See the
+[company IR metadata specification](../docs/company_ir_adapter.md).
+
 `article_relationship.schema.json` and
 `article_relationship_retraction.schema.json` describe the immutable article
 relationship and withdrawal contracts persisted by migration 4. They reject
@@ -70,3 +86,27 @@ or dedicated schema; it is reconstructed at an explicit cutoff from visible
 evidence and active links. No schema or relationship grants permission to use
 another source's content. See the [article-family API](../docs/article_families.md)
 for point-in-time behavior, retractions, transactions, and limitations.
+
+`regulator_government_metadata.schema.json` describes JSON metadata accepted by
+`RegulatorGovernmentAdapter.to_envelope`, with raw content passed separately.
+The adapter category is a required `SourceType.REGULATOR` or
+`SourceType.GOVERNMENT` constructor argument and cannot appear as an input
+metadata key. Explicit source-policy, authority, jurisdiction, document identity,
+document type, URL, status, observation times, and uses are required. Unknown
+keys, unpaired parent/relation fields, invalid version-dependent lineage, and
+inconsistent denial status/lineage are rejected.
+
+An optional `effective_date` retains an explicit `YYYY-MM-DD` civil date or null;
+it never determines evidence visibility or substitutes for an observation
+timestamp. Enable format validation for calendar dates and timestamps. Python
+also accepts aware datetime objects, enum members, and requested-use tuples,
+and checks root/current comparisons, parsed URL hostname and port, chronology,
+non-self parents, exact integer types, UTF-8 text, and embedded provider JSON.
+
+This additive adapter stores generated metadata in existing envelope fields;
+no new persistent columns, migrations, or existing domain-contract schema
+changes are introduced. Neither validation nor the selected category grants
+permission, authenticates an authority, or determines legal applicability. The
+existing ingestion boundary checks pinned source-policy permissions but does
+not cross-check its source category against the adapter declaration. See the
+[regulator/government metadata specification](../docs/regulator_government_adapter.md).

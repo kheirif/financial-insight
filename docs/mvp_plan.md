@@ -45,9 +45,14 @@ ingestion service now enforces explicit uses and policy validity at retrieval
 and model availability, persisting immutable adapter/policy provenance with
 evidence. Offline adapter interfaces and a concrete primary SEC filing adapter
 are implemented, including explicit amendments and synthetic end-to-end tests.
+The offline company IR adapter now handles supplied releases and explicit
+revisions, with stable source/issuer/release identities and provenance.
+The offline regulator/government adapter handles supplied notices and releases
+with authority/jurisdiction identities, explicit revisions, and effective dates
+kept separate from model availability.
 Article-family exact-copy grouping, explicit syndication, and immutable
-retractions are implemented with point-in-time projections. Other source
-adapters remain. Contract construction and source registration alone do not
+retractions are implemented with point-in-time projections. The offline news
+adapter remains. Contract construction and source registration alone do not
 ingest evidence.
 
 Deliverables:
@@ -55,8 +60,8 @@ Deliverables:
 - source registry with trust, licensing, and permitted-use metadata;
 - deterministic ingestion boundary;
 - offline SEC filing adapter for primary 10-K, 10-Q, 8-K, and /A documents (implemented);
-- regulator/government source adapters;
-- company IR adapter;
+- offline regulator/government adapter for supplied documents and explicit revisions (implemented);
+- offline company IR adapter for supplied releases and explicit revisions (implemented);
 - licensed or permitted news adapter;
 - article-family exact-copy grouping and declared-syndication tracking (implemented).
 
