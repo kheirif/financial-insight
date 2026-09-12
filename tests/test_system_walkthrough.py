@@ -73,9 +73,24 @@ class SystemWalkthroughTests(unittest.TestCase):
         later_ids = {row["evidence_id"] for row in public_documents}
         for forecast in self.report["forecasts"]:
             self.assertTrue(later_ids.isdisjoint(forecast["evidence_ids"]))
-        self.assertEqual(self.report["counts"]["sources"], 4)
-        self.assertEqual(self.report["counts"]["evidence"], 9)
-        self.assertEqual(self.report["ledger_as_of"], "2026-01-01T17:00:00+00:00")
+        self.assertEqual(self.report["counts"]["sources"], 6)
+        self.assertEqual(self.report["counts"]["evidence"], 13)
+        self.assertEqual(self.report["ledger_as_of"], "2026-01-01T22:00:00+00:00")
+
+    def test_news_requires_explicit_syndication_and_remains_outside_earlier_forecasts(self) -> None:
+        news = self.report["news_replay"]
+        self.assertEqual(len(news), 4)
+        for row in news:
+            self.assertIsNone(row["canonical_url"])
+            self.assertTrue(row["provider_record_id"])
+            self.assertEqual(row["evidence_status"], "reported")
+        relation = self.report["news_syndication"]
+        self.assertEqual(relation["relation_type"], "declared_syndication")
+        self.assertEqual(relation["basis_evidence_id"], news[3]["evidence_id"])
+        self.assertEqual(relation["available_to_model_at"], "2026-01-01T22:00:00+00:00")
+        news_ids = {row["evidence_id"] for row in news}
+        for forecast in self.report["forecasts"]:
+            self.assertTrue(news_ids.isdisjoint(forecast["evidence_ids"]))
 
 
 if __name__ == "__main__":

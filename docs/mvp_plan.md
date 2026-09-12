@@ -39,7 +39,7 @@ Delivered:
 
 ### Milestone 1B — Source registry and ingestion adapters
 
-Status: **in progress**. Source/ingestion contracts and append-only source registry
+Status: **implemented for supplied offline documents**. Source/ingestion contracts and append-only source registry
 persistence with point-in-time queries are implemented. The deterministic
 ingestion service now enforces explicit uses and policy validity at retrieval
 and model availability, persisting immutable adapter/policy provenance with
@@ -52,7 +52,9 @@ with authority/jurisdiction identities, explicit revisions, and effective dates
 kept separate from model availability.
 Article-family exact-copy grouping, explicit syndication, and immutable
 retractions are implemented with point-in-time projections. The offline news
-adapter remains. Contract construction and source registration alone do not
+adapter handles supplied content and revisions with explicit provider/publisher
+identity, licensing provenance, and no inferred corroboration. External retrieval
+remains a separate future scope. Contract construction and source registration alone do not
 ingest evidence.
 
 Deliverables:
@@ -62,7 +64,7 @@ Deliverables:
 - offline SEC filing adapter for primary 10-K, 10-Q, 8-K, and /A documents (implemented);
 - offline regulator/government adapter for supplied documents and explicit revisions (implemented);
 - offline company IR adapter for supplied releases and explicit revisions (implemented);
-- licensed or permitted news adapter;
+- offline adapter for supplied licensed or permitted news (implemented);
 - article-family exact-copy grouping and declared-syndication tracking (implemented).
 
 Exit gate:

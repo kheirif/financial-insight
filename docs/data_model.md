@@ -298,6 +298,17 @@ fields, or migrations change. The current ingestion boundary checks source
 policy and uses but does not cross-check an adapter's category against the
 registered `source_type` or authenticate the issuing authority.
 
+`NewsProviderAdapter` adds offline normalization for supplied news under
+`SourceType.NEWS_PROVIDER`. Its [metadata contract](news_provider_adapter.md)
+scopes identities by source, provider, publisher, and story. A generated provider
+locator makes a public URL optional. Revision lineage and requested uses remain
+explicit; attribution and syndication declarations in provider metadata neither
+create article relationships nor change claim status. Separately observed
+relationships use the existing article-family API and persisted basis evidence.
+Provider/publisher IDs are not authenticated or cross-checked against source
+policy declarations. The API and input schema are additive, with no persistent
+columns, existing domain-field changes, or migrations.
+
 For example, with synthetic policy and document metadata only:
 
 ```python

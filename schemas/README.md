@@ -110,3 +110,26 @@ permission, authenticates an authority, or determines legal applicability. The
 existing ingestion boundary checks pinned source-policy permissions but does
 not cross-check its source category against the adapter declaration. See the
 [regulator/government metadata specification](../docs/regulator_government_adapter.md).
+
+`news_provider_metadata.schema.json` describes JSON metadata accepted by
+`NewsProviderAdapter.to_envelope`, with raw content passed separately. It requires
+explicit source policy, opaque provider/publisher/story identities, status,
+publication/retrieval/model-availability times, and requested uses. A supplied
+HTTP(S) URL is optional because the adapter generates a provider locator. Unknown
+keys, unpaired parent/relation fields, invalid version-dependent lineage, and
+inconsistent denial status/lineage are rejected.
+
+Python also accepts aware datetimes, enum members, and requested-use tuples.
+Enable format validation for JSON timestamps. Python additionally checks
+root/current comparisons, parsed URL hostname and port, chronology, non-self
+parents, exact integer types, UTF-8 text, and embedded provider JSON. A
+schema-valid declaration does not establish publisher identity, permission,
+independent corroboration, or a persisted article relationship. Attribution stays
+in exact provider metadata; article dependence requires separately recorded
+relationships with explicit evidence and observation provenance.
+
+This additive adapter uses existing envelope fields without migrations or changes
+to existing domain-contract schemas. The current ingestion boundary checks
+pinned permissions but does not authenticate provider/publisher declarations or
+cross-check the adapter category and provider identity against the source policy.
+See the [news metadata specification](../docs/news_provider_adapter.md).

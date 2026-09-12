@@ -62,8 +62,8 @@ For every behavior change:
 
 ## Current foundation
 
-The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government adapters, and article-family relationship layer are also implemented.
+The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented.
 
 ## Next scoped ticket
 
-Implement an offline news adapter for supplied permitted content and explicit revisions, following `CODEX.md`. Do not add external provider calls in the same pull request. Use synthetic fixtures and preserve licensing/provenance fields from the start. Do not infer independent corroboration from repeated or syndicated stories.
+Implement immutable structured claim records and a deterministic boundary for supplied extraction results, following `CODEX.md`. Require persisted evidence IDs, verified evidence spans, point-in-time validation, and extraction provenance. Use synthetic labeled fixtures. Do not add external model/provider calls, infer causal validity, or introduce brokerage execution.
