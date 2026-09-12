@@ -23,6 +23,7 @@ python examples/deterministic_ingestion.py
 python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
+python examples/structured_claim_extraction.py
 ```
 
 To save the walkthrough output locally:
@@ -107,6 +108,16 @@ transitions.
 
 ## Interpretation and boundaries
 
+The separate `examples/structured_claim_extraction.py` replay exercises supplied
+structured claims through ingestion, exact citation checks, JSON submission,
+immutable report/denial/correction/confirmation lineage, delayed visibility,
+atomic rejection, and persistence across reopening. It uses synthetic labeled
+inputs and prints deterministic JSON normally and under `python -O`. This is
+validation of the supplied-result boundary, not an extraction accuracy benchmark.
+Its claim records preserve dedicated extractor/model/prompt/ontology/snapshot
+fields. Migration 5 adds claim storage without modifying the existing system
+walkthrough's evidence, events, scenarios, forecasts, or expected counts.
+
 These results validate software integration and audit behavior. Event labels,
 confidence scores, causal parameters, scenario probabilities, and forecast
 ranges are manually supplied test values. The zero revenue/EPS/fair-value ranges
@@ -117,7 +128,9 @@ backtest, extraction evaluation, or prospective return series is used.
 Every stored analytical fixture cites persisted evidence and carries a model
 version, data snapshot, generation time, and information cutoff. The input IR
 metadata and report declare the synthetic ontology and absence of an LLM prompt;
-dedicated prompt/ontology fields and a full version registry remain future work.
+dedicated prompt/ontology fields on those older analytical contracts and a full
+version registry remain future work. Structured claim records carry these
+provenance fields explicitly.
 
 The adapters trust supplied issuer, authority, jurisdiction, provider, publisher, and document
 identities. The ingestion service does not cross-check adapter categories against
