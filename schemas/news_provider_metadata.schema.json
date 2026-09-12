@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/news_provider_metadata.schema.json",
+  "title": "Offline News Provider Adapter Metadata",
+  "description": "JSON metadata accepted by NewsProviderAdapter.to_envelope. Raw UTF-8 text is a separate argument. Provider, publisher, story, and attribution declarations do not authenticate content, establish independent corroboration, or grant ingestion permission.",
+  "$comment": "Python also accepts aware datetime objects, enum members, and list/tuple requested uses. It additionally validates exact integer types, root/current equality, parsed URL hostname and port, timestamp ordering, non-self parents, embedded JSON, and UTF-8 content. Enable format checks for date-time strings. Defaults are annotations and are not inserted by JSON Schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_id",
+    "source_version_id",
+    "provider_id",
+    "publisher_id",
+    "story_id",
+    "title",
+    "evidence_status",
+    "first_published_at",
+    "retrieved_at",
+    "available_to_model_at",
+    "requested_uses"
+  ],
+  "properties": {
+    "source_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "source_version_id": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "canonical_url": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "Absolute HTTP(S) locator, preserved exactly. Credentials, literal whitespace, and C0/C1 controls are rejected. Python additionally checks the parsed hostname and port; no domain allowlist or source-authenticity inference is applied.",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@]+([/?#].*)?$",
+          "not": {
+            "pattern": "[\\s\u0000-\u001f\u007f-\u009f]"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional HTTP(S) locator; the generated provider_record_id also identifies stories without a public URL."
+    },
+    "title": {
+      "$ref": "#/$defs/nonblankText"
+    },
+    "evidence_status": {
+      "enum": [
+        "rumor",
+        "reported",
+        "corroborated",
+        "confirmed",
+        "denied",
+        "superseded"
+      ]
+    },
+    "first_published_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "retrieved_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "available_to_model_at": {
+      "$ref": "#/$defs/awareTimestamp"
+    },
+    "requested_uses": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "raw_storage",
+          "internal_research",
+          "redistribution"
+        ]
+      },
+      "contains": {
+        "const": "raw_storage"
+      }
+    },
+    "last_updated_at": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/awareTimestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "language": {
+      "$ref": "#/$defs/nonblankText",
+      "default": "en"
+    },
+    "metadata_json": {
+      "description": "Exact provider-supplied JSON object string, nested as provider_metadata_json in generated metadata. Content keywords are annotations; Python validates the embedded JSON.",
+      "type": "string",
+      "minLength": 2,
+      "pattern": "\\S",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "object"
+      },
+      "default": "{}"
+    },
+    "document_version": {
+      "description": "Explicit observation version for this story. Python requires an integer and rejects booleans and floats.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "parent_evidence_id": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/nonblankText"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "lineage_relation": {
+      "enum": [
+        "update",
+        "correction",
+        "denial",
+        "confirmation",
+        "supersession",
+        "refinement",
+        "translation",
+        "syndication",
+        null
+      ],
+      "default": null
+    },
+    "provider_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied distributing provider identity, retained exactly. Not authenticated or matched to the pinned source policy provider."
+    },
+    "publisher_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied publishing outlet identity, retained exactly. Distinct from the provider; not a verified originating reporter."
+    },
+    "story_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Opaque, caller-supplied story identity within the provider and publisher namespace, retained exactly."
+    },
+    "root_story_id": {
+      "$ref": "#/$defs/nonblankText",
+      "description": "Defaults to story_id when omitted; explicit null is rejected. A different root requires a parent and relation. A root equal to story_id at version 1 forbids a parent. Python checks these field comparisons."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "parent_evidence_id"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "lineage_relation": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "required": [
+            "root_story_id"
+          ]
+        },
+        "properties": {
+          "document_version": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parent_evidence_id": {
+            "type": "null"
+          },
+          "lineage_relation": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "document_version"
+        ],
+        "properties": {
+          "document_version": {
+            "minimum": 2
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          },
+          "lineage_relation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_status": {
+            "const": "denied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "parent_evidence_id",
+          "lineage_relation"
+        ],
+        "properties": {
+          "parent_evidence_id": {
+            "type": "string"
+          },
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "lineage_relation"
+        ],
+        "properties": {
+          "lineage_relation": {
+            "const": "denial"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evidence_status": {
+            "const": "denied"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "nonblankText": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "awareTimestamp": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -2,7 +2,8 @@
 
 The executable `examples/system_walkthrough.py` exercises the current system
 using synthetic semiconductor company releases, a supplied SEC filing, regulator
-notices, and government statistical releases. It creates a temporary SQLite database, checks ingestion and research
+notices, government statistical releases, and supplied news. It creates a
+temporary SQLite database, checks ingestion and research
 records, closes it, and verifies the records after reopening. It prints
 deterministic JSON and removes its temporary database. Checks remain active
 under `python -O`.
@@ -39,10 +40,10 @@ CI runs the full suite and all examples across Python 3.11, 3.12, and 3.13.
 
 | Persisted or derived result | Count |
 | --- | ---: |
-| Source policies | 4 |
-| Evidence records | 9 |
+| Source policies | 6 |
+| Evidence records | 13 |
 | Linked events | 4 |
-| Article families at the final cutoff | 8 |
+| Article families at the final cutoff | 11 |
 | Explicit causal hypotheses | 1 |
 | Separate horizon scenario sets | 4 |
 | Scenarios | 12 |
@@ -83,13 +84,22 @@ effective date makes this later information eligible for the 13:00 forecasts.
 The JSON includes `public_document_replay` with accepted source-policy and date
 declarations. All earlier timeline counts and stored forecasts are rechecked
 after these later documents are ingested.
-The top-level `ledger_as_of` is 17:00 for final record counts; each analytical
+The replay then ingests a news report at 18:00, a republished account at 19:00,
+a correction of the first story at 20:00, and an attribution note at 21:00.
+These provider-supplied inputs have no public URL. Their attribution metadata
+creates no relationship automatically. A separate `ArticleRelationship` cites
+the persisted attribution note and becomes model-visible at 22:00. The linked
+stories remain `reported`, and their provenance and source permissions remain
+distinct. The JSON includes `news_replay` and `news_syndication`.
+
+The top-level `ledger_as_of` is 22:00 for final record counts; each analytical
 record retains its separate 13:00 information cutoff.
 
 The walkthrough checks exact retries, immutable identifier conflicts,
 future-evidence rejection, disallowed-use rejection before storage, SQL mutation
 guards, forecast/scenario horizon consistency, effective-date separation,
-government revision chronology, and persistence across reopening.
+government revision chronology, provider-only news inputs, explicit syndication
+without automatic corroboration, and persistence across reopening.
 The broader suite also covers source-policy expiry and supersession, failed
 transaction rollback, concurrency, migration upgrades, amendment lineage,
 syndication/retraction history, and timestamp normalization across daylight-saving
@@ -109,15 +119,15 @@ version, data snapshot, generation time, and information cutoff. The input IR
 metadata and report declare the synthetic ontology and absence of an LLM prompt;
 dedicated prompt/ontology fields and a full version registry remain future work.
 
-The adapters trust supplied issuer, authority, jurisdiction, and document
+The adapters trust supplied issuer, authority, jurisdiction, provider, publisher, and document
 identities. The ingestion service does not cross-check adapter categories against
 registered source categories. URL syntax checks do not verify ownership; identical content with changed
 provenance still conflicts under the existing ingestion contract. A company
 statement does not by itself validate a causal hypothesis. Extractors, entity
-resolution, the news adapter, empirical causal validation, financial
+resolution, empirical causal validation, financial
 estimation, and predictive evaluation remain future milestones.
 
-The company IR and regulator/government changes add Python adapters/exports and
+The company IR, regulator/government, and news changes add Python adapters/exports and
 input JSON Schemas. They use existing envelope metadata and ingestion persistence, so there are no
 new persistent fields, migration versions, or changes to existing audit records.
 No external retrieval, credentials, or brokerage execution path is introduced.

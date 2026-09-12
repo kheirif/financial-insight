@@ -38,7 +38,10 @@ its [metadata contract](docs/company_ir_adapter.md). `RegulatorGovernmentAdapter
 handles supplied notices and government releases with authority/jurisdiction
 identities and explicit revisions. It preserves effective dates independently of
 model availability; see its [metadata contract](docs/regulator_government_adapter.md).
-A news adapter remains on the roadmap. See [the registry
+`NewsProviderAdapter` handles supplied news with provider/publisher/story identities
+and explicit revisions, including feeds without public URLs. Attribution remains
+a declaration until an explicit article relationship is recorded; see its
+[metadata contract](docs/news_provider_adapter.md). See [the registry
 API and synthetic example](docs/data_model.md#source-registry-and-ingestion-contract).
 
 Article-family queries now group evidence through immutable exact-copy and
@@ -99,6 +102,7 @@ src/causal_investment_engine/           Python package
   sec_filings.py                        Concrete offline SEC filing adapter
   company_ir.py                         Concrete offline company release adapter
   regulator_government.py               Offline notices and government release adapter
+  news.py                               Offline supplied-news adapter
   article_families.py                    Immutable relationships and exact-copy grouping
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
@@ -133,6 +137,8 @@ results from a temporary SQLite database, including a four-update event replay,
 integrity checks, evidence IDs, and 12 stored forecast fixtures across four
 horizons. Later regulator notices and statistical revisions demonstrate that
 effective dates do not change the information available to earlier forecasts.
+Later news and a separately observed syndication declaration demonstrate source
+dependence without automatically changing claim status.
 Its probabilities and financial ranges are hand-authored synthetic
 inputs. It exercises integration and auditability; it does not evaluate investment
 performance. See [the system validation guide](docs/system_validation.md).
@@ -198,7 +204,7 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Offline news adapter preserving permitted uses, provider provenance, and revisions.
+1. Immutable structured claims and validation of supplied extraction results.
 2. Structured claim extraction with human labels and schema validation.
 3. Entity resolution against the semiconductor ontology.
 4. Temporal causal graph and edge-review workflow.

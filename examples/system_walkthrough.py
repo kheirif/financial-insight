@@ -13,8 +13,10 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from causal_investment_engine import (
-    ArticleFamilyService, CausalEdge, CompanyIRAdapter, Event, Forecast, Horizon,
-    IngestionPolicyError, IngestionService, LicenseClass, RegulatorGovernmentAdapter, Scenario,
+    ArticleFamilyService, ArticleRelationship, ArticleRelationType,
+    CausalEdge, CompanyIRAdapter, Event, Forecast, Horizon,
+    IngestionPolicyError, IngestionService, LicenseClass, NewsProviderAdapter,
+    RegulatorGovernmentAdapter, Scenario,
     SECFilingAdapter, SourceDefinition, SourceTier, SourceType, SourceUse,
     SQLiteResearchRepository,
 )
@@ -25,7 +27,7 @@ from causal_investment_engine.repository.errors import (
 
 START = datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
 MODEL = "synthetic-manual-fixture-v1"
-SNAPSHOT = "synthetic-system-walkthrough-v2"
+SNAPSHOT = "synthetic-system-walkthrough-v3"
 
 
 def check(condition: bool) -> None:
@@ -38,11 +40,13 @@ def at(hour: int) -> datetime:
     return START + timedelta(hours=hour)
 
 
-def policy(source_id: str, source_type: SourceType) -> SourceDefinition:
+def policy(
+    source_id: str, source_type: SourceType, *, source_tier: SourceTier = SourceTier.PRIMARY,
+) -> SourceDefinition:
     return SourceDefinition(
         source_id=source_id, source_version_id=f"{source_id}-v1",
         source_name=f"Synthetic {source_id} fixtures", source_type=source_type,
-        source_tier=SourceTier.PRIMARY, is_primary=True,
+        source_tier=source_tier, is_primary=source_tier is SourceTier.PRIMARY,
         license_class=LicenseClass.SYNTHETIC,
         allowed_uses=(SourceUse.RAW_STORAGE, SourceUse.INTERNAL_RESEARCH),
         license_reference=f"{source_id}-fixture-policy-v1",
@@ -61,7 +65,13 @@ def run_walkthrough() -> dict[str, object]:
             sec_policy = policy("synthetic-sec", SourceType.SEC_FILING)
             regulator_policy = policy("synthetic-regulator", SourceType.REGULATOR)
             government_policy = policy("synthetic-government", SourceType.GOVERNMENT)
-            sources = (ir_policy, sec_policy, regulator_policy, government_policy)
+            news_policy = policy(
+                "synthetic-news", SourceType.NEWS_PROVIDER, source_tier=SourceTier.HIGH_TRUST_NEWS,
+            )
+            copy_policy = policy(
+                "synthetic-news-copy", SourceType.NEWS_PROVIDER, source_tier=SourceTier.AGGREGATOR,
+            )
+            sources = (ir_policy, sec_policy, regulator_policy, government_policy, news_policy, copy_policy)
             for source in sources:
                 check(repo.append_source_definition(source).inserted)
             ingestion = IngestionService(repo)
@@ -366,6 +376,75 @@ def run_walkthrough() -> dict[str, object]:
             check(repo.list_forecasts(as_of=cutoff + timedelta(minutes=3)) == forecasts)
             checks.append("Effective dates and later statistical revisions cannot rewrite earlier replay or forecasts")
 
+            news_adapter = NewsProviderAdapter()
+            news_envelopes = []
+            news_cases = (
+                (news_policy, "synthetic-wire", "packaging-report", 9,
+                 "Synthetic wire reports packaging capacity of 100 units."),
+                (copy_policy, "synthetic-republisher", "packaging-copy", 10,
+                 "Synthetic republisher repeats a wire report of 100 packaging units."),
+                (news_policy, "synthetic-wire", "packaging-report", 11,
+                 "Synthetic wire corrects reported packaging capacity to 90 units."),
+                (copy_policy, "synthetic-republisher", "attribution-note", 12,
+                 "Synthetic provider declares packaging-copy was derived from packaging-report."),
+            )
+            for index, (source, publisher, story_id, hour, content) in enumerate(news_cases):
+                metadata = {
+                    "source_id": source.source_id,
+                    "source_version_id": source.source_version_id,
+                    "provider_id": "synthetic-news-feed", "publisher_id": publisher,
+                    "story_id": story_id, "title": f"Synthetic {story_id}",
+                    "evidence_status": "reported",
+                    "first_published_at": at(9 if index == 2 else hour) - timedelta(minutes=2),
+                    "retrieved_at": at(hour) - timedelta(minutes=1),
+                    "available_to_model_at": at(hour),
+                    "requested_uses": ["raw_storage", "internal_research"],
+                    # This is a provider declaration, not an article relationship.
+                    "metadata_json": json.dumps({
+                        "fixture": True,
+                        "declared_origin": "synthetic-wire:packaging-report" if index in (1, 3) else None,
+                    }),
+                }
+                if index == 2:
+                    metadata.update(
+                        document_version=2, parent_evidence_id=news_envelopes[0].evidence_id,
+                        lineage_relation="correction", last_updated_at=at(hour) - timedelta(minutes=2),
+                    )
+                envelope = news_adapter.to_envelope(content, metadata=metadata)
+                check(ingestion.ingest(envelope).inserted)
+                check(not ingestion.ingest(envelope).inserted)
+                check(repo.get_ingestion_envelope(envelope.evidence_id) == envelope)
+                check(envelope.canonical_url is None and envelope.provider_record_id is not None)
+                check(repo.get_evidence(envelope.evidence_id, as_of=cutoff) is None)
+                news_envelopes.append(envelope)
+            check(repo.get_evidence(
+                news_envelopes[2].evidence_id, as_of=news_envelopes[0].available_to_model_at,
+            ) is None)
+            check(repo.get_ingestion_envelope(news_envelopes[0].evidence_id) == news_envelopes[0])
+            check(len(repo.list_article_relationships()) == 1)  # Existing SEC/IR exact copy only.
+            families_before_syndication = repo.list_article_families(as_of=at(12))
+            check(len(families_before_syndication) == 12)
+            checks.append("Provider-only news ingestion preserves versions without inferring relationships or corroboration")
+
+            syndication = ArticleRelationship(
+                relationship_id="synthetic-news-syndication",
+                evidence_id=news_envelopes[1].evidence_id,
+                related_evidence_id=news_envelopes[0].evidence_id,
+                relation_type=ArticleRelationType.DECLARED_SYNDICATION,
+                basis_evidence_id=news_envelopes[3].evidence_id,
+                observed_at=at(12), available_to_model_at=at(13),
+                method="explicit-synthetic-provider-declaration", method_version="1",
+            )
+            check(repo.append_article_relationship(syndication).inserted)
+            check(not repo.append_article_relationship(syndication).inserted)
+            check(repo.list_article_families(as_of=at(12)) == families_before_syndication)
+            for envelope in news_envelopes:
+                check(repo.get_evidence(envelope.evidence_id).evidence_status == envelope.evidence_status)
+            for row in timeline:
+                check(len(repo.list_evidence(as_of=datetime.fromisoformat(row["as_of"]))) == row["visible_evidence_count"])
+            check(repo.list_forecasts(as_of=cutoff + timedelta(minutes=3)) == forecasts)
+            checks.append("Explicit evidence-backed syndication appears only at its own availability and leaves claim status unchanged")
+
             # Separate SQL connection deliberately exercises database mutation guards.
             with sqlite3.connect(database) as connection:
                 try:
@@ -391,19 +470,20 @@ def run_walkthrough() -> dict[str, object]:
             check(reopened.list_scenarios() == persisted_scenarios)
             check(reopened.list_forecasts() == forecasts)
             persisted_sources = tuple(
-                reopened.get_source_definition(source.source_id, as_of=at(8))
+                reopened.get_source_definition(source.source_id, as_of=at(13))
                 for source in sources
             )
             check(persisted_sources == sources)
-            for envelope in (*envelopes, filing, *public_envelopes):
+            for envelope in (*envelopes, filing, *public_envelopes, *news_envelopes):
                 check(reopened.get_ingestion_envelope(envelope.evidence_id) == envelope)
-            families = reopened.list_article_families(as_of=at(8))
-            check(sorted(len(family.evidence_ids) for family in families) == [1, 1, 1, 1, 1, 1, 1, 2])
+            families = reopened.list_article_families(as_of=at(13))
+            check(sorted(len(family.evidence_ids) for family in families) == [1] * 9 + [2, 2])
+            check(reopened.get_article_relationship(syndication.relationship_id) == syndication)
             checks.append("Evidence, provenance, events, edge, scenarios, forecasts, and families survive reopen")
 
     return {
         "fixture_only": True,
-        "ledger_as_of": at(8).isoformat(),
+        "ledger_as_of": at(13).isoformat(),
         "analytical_values": "Hand-authored synthetic inputs; no extraction, causal estimation, or investment performance measured.",
         "provenance": {
             "model_version": MODEL, "data_snapshot_id": SNAPSHOT,
@@ -421,6 +501,15 @@ def run_walkthrough() -> dict[str, object]:
         "checks_passed": checks,
         "timeline": timeline,
         "public_document_replay": public_document_replay,
+        "news_replay": [{
+            "evidence_id": item.evidence_id,
+            "source_version_id": item.source_version_id,
+            "provider_record_id": item.provider_record_id,
+            "canonical_url": item.canonical_url,
+            "available_to_model_at": item.available_to_model_at.isoformat(),
+            "evidence_status": item.evidence_status.value,
+        } for item in news_envelopes],
+        "news_syndication": asdict(syndication),
         "evidence": [{
             "evidence_id": item.evidence_id,
             "parent_evidence_id": item.parent_evidence_id,

@@ -28,6 +28,7 @@ from .ingestion import IngestionService
 from .sec_filings import SECFilingAdapter
 from .company_ir import CompanyIRAdapter
 from .regulator_government import RegulatorGovernmentAdapter
+from .news import NewsProviderAdapter
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -56,6 +57,7 @@ __all__ = [
     "IngestionService",
     "LicenseClass",
     "LineageRelation",
+    "NewsProviderAdapter",
     "NewsProviderIngestionAdapter",
     "RegulatorGovernmentAdapter",
     "RegulatorIngestionAdapter",

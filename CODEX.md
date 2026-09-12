@@ -79,6 +79,17 @@ a retroactive correction changes historical visibility. See
 both categories and verifies that later revisions cannot enter earlier forecasts.
 No retrieval, legal interpretation, category authentication, or migration is added.
 
+### Offline news adapter — implemented
+
+`NewsProviderAdapter` normalizes supplied news content with explicit provider,
+publisher, story, and observation-version identities. A provider locator supports
+inputs without a public URL. Corrections and denials require explicit lineage;
+attribution metadata does not create article relationships or corroborated claim
+status. The existing article-family API records separately observed syndication
+with persisted basis evidence. See `docs/news_provider_adapter.md` and the
+extended system walkthrough. Licensing remains governed by pinned source policies.
+No content retrieval, source authentication, extraction, or migration is added.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -206,11 +217,13 @@ retries do not write new content or grant new permissions. The lower-level
 `append_evidence` API remains available for foundation clients and does not check
 source policy.
 
-The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`, and
-`RegulatorGovernmentAdapter`, and the deterministic article-family relationship
-layer use synthetic fixtures. Next work should add an offline news adapter for
-supplied permitted content and explicit revisions, preserving licensing and
-provider provenance without inferring independent corroboration. External
+The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`,
+`RegulatorGovernmentAdapter`, and `NewsProviderAdapter`, and the deterministic
+article-family relationship layer use synthetic fixtures. Next work should add
+immutable structured claim records and a deterministic boundary for supplied
+extraction results, with verified evidence spans, persisted evidence IDs,
+point-in-time validation, and extraction provenance. Use synthetic labeled
+fixtures; external model calls require a separately scoped change. External
 retrieval requires its own scoped change; do not add provider calls to the
 completed boundary, offline adapter, or article-family tickets.
 
