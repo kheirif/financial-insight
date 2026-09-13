@@ -30,6 +30,9 @@ from .company_ir import CompanyIRAdapter
 from .regulator_government import RegulatorGovernmentAdapter
 from .news import NewsProviderAdapter
 from .claims import ClaimExtractionService, EvidenceSpan, StructuredClaim
+from .entities import (
+    ClaimMention, EntityDefinition, EntityResolutionService, EntityType, MentionStatus,
+)
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -46,10 +49,14 @@ __all__ = [
     "ArticleRelationType",
     "CausalEdge",
     "ClaimExtractionService",
+    "ClaimMention",
     "CompanyIRAdapter",
     "CompanyIRIngestionAdapter",
     "EvidenceRecord",
     "EvidenceSpan",
+    "EntityDefinition",
+    "EntityResolutionService",
+    "EntityType",
     "EvidenceStatus",
     "Event",
     "Forecast",
@@ -60,6 +67,7 @@ __all__ = [
     "IngestionService",
     "LicenseClass",
     "LineageRelation",
+    "MentionStatus",
     "NewsProviderAdapter",
     "NewsProviderIngestionAdapter",
     "RegulatorGovernmentAdapter",

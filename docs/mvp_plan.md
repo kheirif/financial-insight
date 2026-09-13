@@ -81,9 +81,10 @@ lineage, and extractor/model/prompt/ontology/snapshot provenance. Migration 5 ad
 append-only claim persistence. Typed and strict JSON batches use the same atomic
 validation path. A synthetic labeled replay checks corrections, denials, later
 confirmations, and delayed model availability. This is not an automated extractor
-or a measured precision/recall result. Next is a versioned entity registry and
-explicit claim-mention links; automated extraction and frozen holdout evaluation
-remain open deliverables.
+or a measured precision/recall result. A versioned entity registry and explicit
+claim-mention links are now implemented, including ambiguous/unresolved states,
+exact candidate lookup, and historical rename/decision replay. Immutable reviews,
+automated extraction, and frozen holdout evaluation remain open deliverables.
 
 Deliverables:
 

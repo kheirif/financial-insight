@@ -17,6 +17,7 @@ from ..article_families import (
     _derive_article_families,
 )
 from ..claims import EvidenceSpan, StructuredClaim
+from ..entities import ClaimMention, EntityDefinition, EntityType, MentionStatus
 from ..contracts import (
     CausalEdge,
     EvidenceRecord,
@@ -1046,6 +1047,346 @@ class SQLiteResearchRepository:
                 as_of=cutoff, active_only=True, relation_type=relation_type
             )
             return _derive_article_families(evidence_ids, relationships, as_of=cutoff)
+
+    def _entity_evidence_at(
+        self, evidence_ids: tuple[str, ...], cutoff: datetime
+    ) -> dict[str, EvidenceRecord]:
+        """Revalidate canonical evidence content as well as model availability."""
+        records: dict[str, EvidenceRecord] = {}
+        for evidence_id in evidence_ids:
+            evidence = self.get_evidence(evidence_id)
+            if evidence is None:
+                raise ReferentialIntegrityError(f"unknown canonical evidence ID: {evidence_id}")
+            if evidence.available_to_model_at > cutoff:
+                raise PointInTimeIntegrityError(
+                    f"evidence {evidence_id!r} was unavailable at the information cutoff"
+                )
+            records[evidence_id] = evidence
+        return records
+
+    def append_entity_definition(self, record: EntityDefinition) -> AppendResult:
+        """Append an explicit entity declaration or a revision of its latest version."""
+        if not isinstance(record, EntityDefinition):
+            raise ValueError("record must be an EntityDefinition")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            existing = self.get_entity_version(record.entity_version_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.entity_version_id, record_hash=record_hash,
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                return result
+            self._entity_evidence_at(record.evidence_ids, record.observed_at)
+            if record.supersedes_entity_version_id is None:
+                if self.get_entity(record.entity_id) is not None:
+                    raise ImmutableRecordConflict("an existing entity requires a supersession")
+            else:
+                parent = self.get_entity_version(record.supersedes_entity_version_id)
+                if parent is None:
+                    raise ReferentialIntegrityError("unknown parent entity version ID")
+                if (parent.entity_id, parent.entity_type) != (record.entity_id, record.entity_type):
+                    raise ReferentialIntegrityError("entity supersession must retain identity and type")
+                if (parent.observed_at > record.observed_at
+                        or parent.available_to_model_at > record.available_to_model_at):
+                    raise PointInTimeIntegrityError("entity knowledge times cannot precede its parent")
+                successor = self._connection.execute(
+                    "SELECT 1 FROM entity_definitions WHERE supersedes_entity_version_id = ?",
+                    (parent.entity_version_id,),
+                ).fetchone()
+                if successor is not None:
+                    raise ImmutableRecordConflict("entity revisions must supersede the latest version")
+            self._connection.execute(
+                """
+                INSERT INTO entity_definitions (
+                    entity_id, entity_version_id, entity_type, canonical_name, aliases_json,
+                    ontology_version, evidence_ids_json, observed_at, available_to_model_at,
+                    enabled, supersedes_entity_version_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.entity_id, record.entity_version_id, record.entity_type.value,
+                    record.canonical_name, encode_string_tuple(record.aliases),
+                    record.ontology_version, encode_string_tuple(record.evidence_ids),
+                    encode_datetime(record.observed_at), encode_datetime(record.available_to_model_at),
+                    int(record.enabled), record.supersedes_entity_version_id,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.entity_version_id, inserted=True)
+
+    @staticmethod
+    def _entity_definition_from_row(row: sqlite3.Row) -> EntityDefinition:
+        record = EntityDefinition(
+            entity_id=row["entity_id"], entity_version_id=row["entity_version_id"],
+            entity_type=EntityType(row["entity_type"]), canonical_name=row["canonical_name"],
+            aliases=decode_string_tuple(row["aliases_json"]), ontology_version=row["ontology_version"],
+            evidence_ids=decode_string_tuple(row["evidence_ids_json"]),
+            observed_at=decode_datetime(row["observed_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            enabled=bool(row["enabled"]),
+            supersedes_entity_version_id=row["supersedes_entity_version_id"],
+        )
+        if immutable_record_hash(record) != row["record_hash"]:
+            raise ImmutableRecordConflict("stored entity does not match its immutable hash")
+        return record
+
+    def get_entity_version(
+        self, entity_version_id: str, *, as_of: datetime | None = None
+    ) -> EntityDefinition | None:
+        _require_text("entity_version_id", entity_version_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM entity_definitions WHERE entity_version_id = ?"
+        params: list[object] = [entity_version_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._entity_definition_from_row(row)
+
+    def get_entity(
+        self, entity_id: str, *, as_of: datetime | None = None
+    ) -> EntityDefinition | None:
+        """Return the latest visible declaration, including a disabled version."""
+        _require_text("entity_id", entity_id)
+        records = self._latest_entity_definitions(entity_id=entity_id, as_of=as_of)
+        return None if not records else records[0]
+
+    def _latest_entity_definitions(
+        self, *, entity_id: str | None, as_of: datetime | None
+    ) -> tuple[EntityDefinition, ...]:
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if entity_id is not None:
+            clauses.append("e.entity_id = ?")
+            params.append(entity_id)
+        if cutoff is not None:
+            clauses.append("e.available_to_model_at <= ?")
+            params.append(cutoff)
+        child_cutoff = ""
+        if cutoff is not None:
+            child_cutoff = " AND child.available_to_model_at <= ?"
+            params.append(cutoff)
+        clauses.append(
+            "NOT EXISTS (SELECT 1 FROM entity_definitions child "
+            "WHERE child.supersedes_entity_version_id = e.entity_version_id"
+            + child_cutoff + ")"
+        )
+        query = "SELECT e.* FROM entity_definitions e WHERE " + " AND ".join(clauses)
+        query += " ORDER BY e.entity_id"
+        rows = self._connection.execute(query, tuple(params)).fetchall()
+        return tuple(self._entity_definition_from_row(row) for row in rows)
+
+    def list_entities(self, *, as_of: datetime | None = None) -> tuple[EntityDefinition, ...]:
+        """Return one latest visible version per identity without filtering disabled rows."""
+        return self._latest_entity_definitions(entity_id=None, as_of=as_of)
+
+    def list_entity_versions(
+        self, entity_id: str | None = None, *, as_of: datetime | None = None
+    ) -> tuple[EntityDefinition, ...]:
+        """Return each identity's history in root-to-tail order, including timestamp ties."""
+        if entity_id is not None:
+            _require_text("entity_id", entity_id)
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if entity_id is not None:
+            clauses.append("entity_id = ?")
+            params.append(entity_id)
+        if cutoff is not None:
+            clauses.append("available_to_model_at <= ?")
+            params.append(cutoff)
+        query = "SELECT * FROM entity_definitions"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        rows = self._connection.execute(query, tuple(params)).fetchall()
+        records = tuple(self._entity_definition_from_row(row) for row in rows)
+        children = {record.supersedes_entity_version_id: record for record in records
+                    if record.supersedes_entity_version_id is not None}
+        roots = sorted((record for record in records if record.supersedes_entity_version_id is None),
+                       key=lambda record: record.entity_id)
+        result: list[EntityDefinition] = []
+        for root in roots:
+            current: EntityDefinition | None = root
+            while current is not None:
+                result.append(current)
+                current = children.get(current.entity_version_id)
+        if len(result) != len(records):
+            raise ReferentialIntegrityError("stored entity versions do not form complete linear histories")
+        return tuple(result)
+
+    def append_claim_mention(self, record: ClaimMention) -> AppendResult:
+        """Persist an explicit resolution state with exact, claim-contained citations.
+
+        A supplied identity is not authenticated by this check. Pinned earlier
+        entity versions remain eligible when enabled in that exact declaration.
+        JSON-array references and exact spans are validated here, not by raw SQL.
+        """
+        if not isinstance(record, ClaimMention):
+            raise ValueError("record must be a ClaimMention")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            existing = self.get_claim_mention(record.mention_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.mention_id, record_hash=record_hash,
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                return result
+            claim = self.get_claim(record.claim_id)
+            if claim is None:
+                raise ReferentialIntegrityError("unknown claim ID")
+            if claim.available_to_model_at > record.information_cutoff:
+                raise PointInTimeIntegrityError("claim was unavailable at the information cutoff")
+            span = record.span
+            if not any(
+                cited.evidence_id == span.evidence_id
+                and cited.start <= span.start and span.end <= cited.end
+                for cited in claim.spans
+            ):
+                raise ReferentialIntegrityError("mention span must be contained in a cited claim span")
+            evidence_ids = tuple(dict.fromkeys((span.evidence_id, *record.basis_evidence_ids)))
+            evidence = self._entity_evidence_at(evidence_ids, record.information_cutoff)
+            content = evidence[span.evidence_id].raw_content
+            if span.end > len(content) or content[span.start:span.end] != span.quote:
+                raise ReferentialIntegrityError("mention span does not match exact stored evidence")
+            identities: set[str] = set()
+            for version_id in record.entity_version_ids:
+                entity = self.get_entity_version(version_id)
+                if entity is None:
+                    raise ReferentialIntegrityError(f"unknown entity version ID: {version_id}")
+                if entity.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError("entity version was unavailable at the information cutoff")
+                if not entity.enabled:
+                    raise ReferentialIntegrityError("mention cannot reference a disabled entity version")
+                if entity.ontology_version != record.ontology_version:
+                    raise ReferentialIntegrityError("entity and mention ontology versions must match")
+                if entity.entity_id in identities:
+                    raise ReferentialIntegrityError("mention candidates must identify distinct entities")
+                identities.add(entity.entity_id)
+            if record.supersedes_mention_id is None:
+                root = self._connection.execute(
+                    "SELECT 1 FROM claim_mentions WHERE claim_id = ? AND evidence_id = ? "
+                    "AND span_start = ? AND span_end = ? AND supersedes_mention_id IS NULL",
+                    (record.claim_id, span.evidence_id, span.start, span.end),
+                ).fetchone()
+                if root is not None:
+                    raise ImmutableRecordConflict("mention scope already has a root; supply a supersession")
+            else:
+                parent = self.get_claim_mention(record.supersedes_mention_id)
+                if parent is None:
+                    raise ReferentialIntegrityError("unknown parent mention ID")
+                if parent.claim_id != record.claim_id or parent.span != span:
+                    raise ReferentialIntegrityError("mention supersession must retain claim and exact span")
+                if parent.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError("parent mention was unavailable at the information cutoff")
+                successor = self._connection.execute(
+                    "SELECT 1 FROM claim_mentions WHERE supersedes_mention_id = ?",
+                    (parent.mention_id,),
+                ).fetchone()
+                if successor is not None:
+                    raise ImmutableRecordConflict("mention revisions must supersede the latest version")
+            self._connection.execute(
+                """
+                INSERT INTO claim_mentions (
+                    mention_id, claim_id, evidence_id, span_start, span_end, quote,
+                    status, entity_version_ids_json, basis_evidence_ids_json,
+                    information_cutoff, generated_at, available_to_model_at,
+                    method, method_version, ontology_version, data_snapshot_id,
+                    supersedes_mention_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.mention_id, record.claim_id, span.evidence_id, span.start, span.end,
+                    span.quote, record.status.value, encode_string_tuple(record.entity_version_ids),
+                    encode_string_tuple(record.basis_evidence_ids),
+                    encode_datetime(record.information_cutoff), encode_datetime(record.generated_at),
+                    encode_datetime(record.available_to_model_at), record.method, record.method_version,
+                    record.ontology_version, record.data_snapshot_id, record.supersedes_mention_id,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.mention_id, inserted=True)
+
+    def append_claim_mentions(self, records: tuple[ClaimMention, ...]) -> tuple[AppendResult, ...]:
+        """Atomically append a non-empty supplied batch in parent-before-child order."""
+        if not isinstance(records, tuple) or not records or any(
+            not isinstance(record, ClaimMention) for record in records
+        ):
+            raise ValueError("records must be a non-empty tuple of ClaimMention values")
+        if len({record.mention_id for record in records}) != len(records):
+            raise ValueError("records must have unique mention IDs")
+        with self._write_transaction():
+            return tuple(self.append_claim_mention(record) for record in records)
+
+    @staticmethod
+    def _claim_mention_from_row(row: sqlite3.Row) -> ClaimMention:
+        record = ClaimMention(
+            mention_id=row["mention_id"], claim_id=row["claim_id"],
+            span=EvidenceSpan(evidence_id=row["evidence_id"], start=row["span_start"],
+                              end=row["span_end"], quote=row["quote"]),
+            status=MentionStatus(row["status"]),
+            entity_version_ids=decode_string_tuple(row["entity_version_ids_json"]),
+            basis_evidence_ids=decode_string_tuple(row["basis_evidence_ids_json"]),
+            information_cutoff=decode_datetime(row["information_cutoff"]),
+            generated_at=decode_datetime(row["generated_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            method=row["method"], method_version=row["method_version"],
+            ontology_version=row["ontology_version"], data_snapshot_id=row["data_snapshot_id"],
+            supersedes_mention_id=row["supersedes_mention_id"],
+        )
+        if immutable_record_hash(record) != row["record_hash"]:
+            raise ImmutableRecordConflict("stored mention does not match its immutable hash")
+        return record
+
+    def get_claim_mention(
+        self, mention_id: str, *, as_of: datetime | None = None
+    ) -> ClaimMention | None:
+        """Read one immutable mention observation, including superseded observations."""
+        _require_text("mention_id", mention_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM claim_mentions WHERE mention_id = ?"
+        params: list[object] = [mention_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._claim_mention_from_row(row)
+
+    def list_claim_mentions(
+        self, *, claim_id: str | None = None, as_of: datetime | None = None,
+        active_only: bool = False,
+    ) -> tuple[ClaimMention, ...]:
+        """Return history or one visible tail per mention scope in one read snapshot."""
+        if claim_id is not None:
+            _require_text("claim_id", claim_id)
+        if not isinstance(active_only, bool):
+            raise ValueError("active_only must be a bool")
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if claim_id is not None:
+            clauses.append("m.claim_id = ?")
+            params.append(claim_id)
+        if cutoff is not None:
+            clauses.append("m.available_to_model_at <= ?")
+            params.append(cutoff)
+        if active_only:
+            child_cutoff = ""
+            if cutoff is not None:
+                child_cutoff = " AND child.available_to_model_at <= ?"
+                params.append(cutoff)
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM claim_mentions child "
+                "WHERE child.supersedes_mention_id = m.mention_id" + child_cutoff + ")"
+            )
+        query = "SELECT m.* FROM claim_mentions m"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY m.available_to_model_at, m.generated_at, m.mention_id"
+        rows = self._connection.execute(query, tuple(params)).fetchall()
+        return tuple(self._claim_mention_from_row(row) for row in rows)
 
     def append_claim(self, record: StructuredClaim) -> AppendResult:
         """Persist a supplied claim after verifying every cited evidence span.

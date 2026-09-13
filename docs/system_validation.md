@@ -24,6 +24,7 @@ python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
+python examples/entity_resolution.py
 ```
 
 To save the walkthrough output locally:
@@ -107,6 +108,12 @@ syndication/retraction history, and timestamp normalization across daylight-savi
 transitions.
 
 ## Interpretation and boundaries
+
+`examples/entity_resolution.py` adds a separate synthetic replay for explicit
+entity declarations, shared-alias ambiguity, supplied mention decisions, later
+renames/disabling, model-availability cutoffs, retries, and database reopening.
+It uses migration 6 and the same immutable claim/evidence foundation. Candidate
+matches do not authenticate identity or create a resolution automatically.
 
 The separate `examples/structured_claim_extraction.py` replay exercises supplied
 structured claims through ingestion, exact citation checks, JSON submission,

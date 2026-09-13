@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/claim_mention.schema.json",
+  "title": "Immutable Claim Mention Decision",
+  "description": "An explicit unresolved, ambiguous, or resolved decision with exact claim-contained evidence span, pinned entity versions, basis evidence, and point-in-time provenance. Resolved is a supplied declaration, not authenticated identity.",
+  "$comment": "This schema describes the serialized typed ClaimMention contract, not a JSON parser API. Clients construct enums, aware datetimes, EvidenceSpan, and immutable tuples explicitly. Resolve the EvidenceSpan definition locally and enable date-time format checking. Python is authoritative for UTF-8 encodability, actual integer offsets, span lengths, cutoff <= generated <= available, and self-supersession; tuple identifiers are sorted lexically. The repository verifies canonical model-visible claim/evidence references, exact claim-contained citations, enabled pinned entity versions of distinct identities under the mention ontology, and a single linear decision chain per claim/evidence/start/end scope. Older enabled entity versions may be pinned after a newer version exists; no automatic retargeting occurs. JSON Schema cannot enforce these persisted-reference and cross-field rules. Defaults are annotations only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mention_id",
+    "claim_id",
+    "span",
+    "status",
+    "entity_version_ids",
+    "basis_evidence_ids",
+    "information_cutoff",
+    "generated_at",
+    "available_to_model_at",
+    "method",
+    "method_version",
+    "ontology_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "mention_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable identifier for this exact decision."
+    },
+    "claim_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Canonical persisted claim, model-visible by information_cutoff."
+    },
+    "span": {
+      "$ref": "structured_claim.schema.json#/$defs/evidence_span",
+      "description": "Exact Unicode codepoint span contained wholly within one cited span of the referenced claim, in the same canonical evidence record."
+    },
+    "status": {
+      "enum": [
+        "unresolved",
+        "ambiguous",
+        "resolved"
+      ],
+      "description": "Explicit supplied decision; candidate discovery never selects this status automatically."
+    },
+    "entity_version_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "description": "Pinned eligible entity versions: zero for unresolved, at least two for ambiguous, one for resolved. Distinct IDs must also refer to distinct entity identities. Python canonicalizes their tuple ordering."
+    },
+    "basis_evidence_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "minItems": 1,
+      "description": "Nonempty canonical persisted basis evidence, model-visible by information_cutoff, including for unresolved decisions. Python canonicalizes the tuple ordering."
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest permitted knowledge time for the claim, exact source, basis, candidate entity versions, and parent mention."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared decision generation time, at or after information_cutoff."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared mention availability, at or after generated_at. Controls point-in-time visibility and supersession."
+    },
+    "method": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared resolution procedure, such as manual-synthetic-label; not evidence of validated resolution accuracy."
+    },
+    "method_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "ontology_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared resolution ontology. Every referenced entity version must use this version; the claim's extraction ontology need not match."
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared resolution input snapshot identity; no manifest is constructed or authenticated."
+    },
+    "supersedes_mention_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null,
+      "description": "Previous current decision for the same claim and exact span; omit or use null for the single root."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "unresolved"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "entity_version_ids": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "ambiguous"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "entity_version_ids": {
+            "minItems": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "const": "resolved"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "entity_version_ids": {
+            "minItems": 1,
+            "maxItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

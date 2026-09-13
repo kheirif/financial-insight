@@ -103,6 +103,17 @@ model availability. See `docs/structured_claims.md` and the synthetic labeled
 locations, not semantic entailment, extraction accuracy, or causal validity.
 No model or provider calls are made, and existing audit rows are unchanged.
 
+### Versioned entities and explicit claim mentions — implemented
+
+`EntityDefinition` stores evidence-backed identity/name/alias declarations with
+linear versions and separate observation/model-availability times. `ClaimMention`
+records explicit unresolved, ambiguous, or resolved decisions over exact cited
+claim spans. Migration 6 adds immutable entity and mention persistence. Candidate
+discovery uses exact names/aliases in the latest visible enabled definitions; it
+never chooses an identity automatically. See `docs/entity_registry.md` and
+`examples/entity_resolution.py`. Later renames, disabled versions, and mention
+decisions preserve historical queries. Existing claims and evidence are unchanged.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -234,12 +245,13 @@ The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`,
 `RegulatorGovernmentAdapter`, and `NewsProviderAdapter`, and the deterministic
 article-family relationship layer use synthetic fixtures. Structured claim
 storage and validation of supplied extraction results are also implemented.
-Next work should add a versioned entity registry and explicit claim-mention links,
-with persisted claim/evidence references, exact mention spans, point-in-time
-availability, and ontology provenance. Preserve unresolved and ambiguous mentions;
-do not infer identity from a ticker alone. Use synthetic fixtures. Automated
-extraction and its frozen holdout evaluation remain separate work; external model
-calls require a separately scoped change. External
+The versioned entity registry and explicit claim-mention links are implemented.
+Next work adds immutable research reviews and a deterministic extraction baseline
+with frozen synthetic evaluation fixtures, preserving explicit abstention and
+point-in-time review provenance. Follow `docs/implementation_status.md` for the
+remaining offline MVP sequence. Real-data extraction and forecast promotion gates
+remain separate from synthetic software checks. External model calls require a
+separately scoped change. External
 retrieval requires its own scoped change; do not add provider calls to the
 completed boundary, offline adapter, or article-family tickets.
 
@@ -264,4 +276,5 @@ python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
+python examples/entity_resolution.py
 ```
