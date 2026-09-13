@@ -5,6 +5,14 @@ These JSON Schemas describe the public Python contracts in
 `src/causal_investment_engine/article_families.py`, plus explicitly documented
 adapter metadata inputs.
 
+`research_review.schema.json` and `extraction_run.schema.json` describe immutable
+review and extraction-run records added by migration 7. These are typed Python
+APIs; callers convert enum/datetime values and tuples explicitly. Python and the
+repository additionally check provenance, target/basis availability, review
+lineage, rules hashes, exact source citations, and atomic claim/run persistence.
+Review acceptance does not change target status. See the [review contract](../docs/research_reviews.md)
+and [baseline extraction contract](../docs/extraction_baseline.md).
+
 `entity_definition.schema.json` and `claim_mention.schema.json` describe the
 typed entity and mention contracts added by migration 6. Convert JSON enum and
 timestamp strings to Python members/aware datetimes and arrays to tuples before

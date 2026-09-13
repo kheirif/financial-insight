@@ -61,6 +61,13 @@ aliases in immutable versions. Exact name matching returns candidates; explicit
 claim-mention records preserve unresolved, ambiguous, and resolved decisions.
 Renames and later decisions retain their own model-availability cutoffs.
 
+[Research reviews](docs/research_reviews.md) preserve explicit decisions and
+adjudication without changing claim status. The [deterministic extraction
+baseline](docs/extraction_baseline.md) reads persisted cue rules, produces exact
+source citations, and records abstentions for unsupported text. Its frozen
+synthetic evaluation exposes vocabulary and lineage limits separately from the
+real-data release gates.
+
 ## Design principles
 
 ### Point-in-time integrity
@@ -118,6 +125,8 @@ src/causal_investment_engine/           Python package
   article_families.py                    Immutable relationships and exact-copy grouping
   claims.py                              Structured claims and supplied JSON boundary
   entities.py                            Versioned entities and explicit mention decisions
+  reviews.py                             Immutable review and adjudication declarations
+  extraction.py                          Versioned literal-cue baseline and abstentions
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -146,6 +155,8 @@ python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
 python examples/entity_resolution.py
+python examples/research_reviews.py
+python examples/extraction_evaluation.py
 ```
 
 The [system walkthrough](examples/system_walkthrough.py) prints reproducible JSON
@@ -220,8 +231,8 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Immutable review records and deterministic extraction with synthetic evaluation.
-2. Temporal graph validation and auditable edge review.
+1. Immutable event assembly from structured claims and mentions.
+2. Temporal graph validation with pinned entities and reviews.
 3. Financial-driver and scenario translation.
 4. Historical event replay, controls, placebos, and causal refutation.
 5. Observed-outcome evaluation, calibration, and promotion gates.

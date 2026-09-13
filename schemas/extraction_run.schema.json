@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/extraction_run.schema.json",
+  "title": "Immutable Deterministic Extraction Run",
+  "description": "An auditable run over one persisted source version with pinned rules evidence, exact output claim IDs, explicit abstention spans, and point-in-time context. It is not a measure of real-data extraction quality.",
+  "$comment": "This schema describes the typed ExtractionRun audit contract, not a JSON parser API. All fields are required. Clients construct aware datetimes, immutable tuples, and ExtractionAbstention/EvidenceSpan values. Enable date-time format checking and resolve the span definition locally. Python validates UTF-8 encodability, exact integer offsets and span lengths, unique abstention spans, source identity equality for every abstention, and cutoff <= generated <= available. Claim and abstention tuple order is retained. The repository verifies canonical source/rules evidence visibility, exact rules content hash and abstention slices, ordered claim inputs, matching run/claim context, source-only claim citations, and deterministic model/prompt markers. At least one claim or abstention is required. Schema validation alone cannot establish these persisted-reference or cross-field rules, extraction completeness, or semantic correctness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "evidence_id",
+    "rules_evidence_id",
+    "rules_content_hash",
+    "claim_ids",
+    "abstentions",
+    "information_cutoff",
+    "generated_at",
+    "available_to_model_at",
+    "extractor_version",
+    "ontology_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable identity of this exact source/rules/context/result record."
+    },
+    "evidence_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Canonical persisted source evidence, model-visible by information_cutoff."
+    },
+    "rules_evidence_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Canonical persisted rules document, also visible by information_cutoff."
+    },
+    "rules_content_hash": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-fA-F]{64}$",
+      "description": "SHA-256 hash of exact persisted rules content; normalized to lowercase by Python."
+    },
+    "claim_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "description": "Ordered unique output claim IDs. Tuple order is preserved; the deterministic baseline emits source-line order. May be empty when abstentions are present."
+    },
+    "abstentions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/abstention"
+      },
+      "description": "Ordered explicit abstentions over exact source spans. The Python contract requires unique spans even if reasons differ. May be empty when claims are present."
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest permitted source and rules knowledge; shared exactly with generated claims."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared extraction generation time, at or after information_cutoff; shared with generated claims."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared run/output availability, at or after generated_at; shared with generated claims."
+    },
+    "extractor_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "ontology_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "claim_ids": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "abstentions": {
+          "minItems": 1
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "abstention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "span",
+        "reason"
+      ],
+      "properties": {
+        "span": {
+          "$ref": "structured_claim.schema.json#/$defs/evidence_span",
+          "description": "Exact span within the run's source evidence, using zero-based Unicode codepoint offsets."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Explicit nonblank abstention explanation. The baseline emits bounded reasons, but the audit contract does not impose a reason taxonomy."
+        }
+      }
+    }
+  }
+}

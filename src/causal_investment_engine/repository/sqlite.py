@@ -18,6 +18,8 @@ from ..article_families import (
 )
 from ..claims import EvidenceSpan, StructuredClaim
 from ..entities import ClaimMention, EntityDefinition, EntityType, MentionStatus
+from ..extraction import ExtractionAbstention, ExtractionRun
+from ..reviews import ResearchReview, ReviewDecision, ReviewRole, ReviewTargetType
 from ..contracts import (
     CausalEdge,
     EvidenceRecord,
@@ -1047,6 +1049,309 @@ class SQLiteResearchRepository:
                 as_of=cutoff, active_only=True, relation_type=relation_type
             )
             return _derive_article_families(evidence_ids, relationships, as_of=cutoff)
+
+    def _review_target_at(
+        self, target_type: ReviewTargetType, target_id: str, cutoff: datetime
+    ) -> None:
+        if target_type is ReviewTargetType.CLAIM:
+            target = self.get_claim(target_id)
+            available = None if target is None else target.available_to_model_at
+        elif target_type is ReviewTargetType.MENTION:
+            target = self.get_claim_mention(target_id)
+            available = None if target is None else target.available_to_model_at
+        else:
+            row = self._connection.execute(
+                "SELECT * FROM causal_edges WHERE edge_id = ?", (target_id,)
+            ).fetchone()
+            if row is None:
+                available = None
+            else:
+                edge = self._edge_from_row(row)
+                if immutable_record_hash(edge) != row["record_hash"]:
+                    raise ImmutableRecordConflict("stored causal edge does not match its immutable hash")
+                available = edge.generated_at
+        if available is None:
+            raise ReferentialIntegrityError("unknown review target")
+        if available > cutoff:
+            raise PointInTimeIntegrityError("review target was unavailable at the information cutoff")
+
+    def append_review(self, record: ResearchReview) -> AppendResult:
+        """Append a supplied review decision without changing or promoting its target."""
+        if not isinstance(record, ResearchReview):
+            raise ValueError("record must be a ResearchReview")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            existing = self.get_review(record.review_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.review_id, record_hash=record_hash,
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                return result
+            self._review_target_at(record.target_type, record.target_id, record.information_cutoff)
+            self._entity_evidence_at(record.evidence_ids, record.information_cutoff)
+            reviewers: set[str] = set()
+            for basis_id in record.basis_review_ids:
+                basis = self.get_review(basis_id)
+                if basis is None:
+                    raise ReferentialIntegrityError("unknown basis review ID")
+                if (basis.target_type, basis.target_id) != (record.target_type, record.target_id):
+                    raise ReferentialIntegrityError("basis reviews must reference the same exact target")
+                if basis.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError("basis review was unavailable at the information cutoff")
+                reviewers.add(basis.reviewer_id)
+            if record.role is ReviewRole.ADJUDICATION and len(reviewers) < 2:
+                raise ReferentialIntegrityError("adjudication requires at least two distinct reviewer identities")
+            scope = (record.target_type.value, record.target_id, record.reviewer_id, record.role.value)
+            if record.supersedes_review_id is None:
+                root = self._connection.execute(
+                    "SELECT 1 FROM research_reviews WHERE target_type = ? AND target_id = ? "
+                    "AND reviewer_id = ? AND role = ? AND supersedes_review_id IS NULL", scope,
+                ).fetchone()
+                if root is not None:
+                    raise ImmutableRecordConflict("review scope already has a root; supply a supersession")
+            else:
+                parent = self.get_review(record.supersedes_review_id)
+                if parent is None:
+                    raise ReferentialIntegrityError("unknown parent review ID")
+                parent_scope = (parent.target_type.value, parent.target_id, parent.reviewer_id, parent.role.value)
+                if parent_scope != scope:
+                    raise ReferentialIntegrityError("review supersession must retain target, reviewer, and role")
+                if parent.available_to_model_at > record.information_cutoff:
+                    raise PointInTimeIntegrityError("parent review was unavailable at the information cutoff")
+                successor = self._connection.execute(
+                    "SELECT 1 FROM research_reviews WHERE supersedes_review_id = ?", (parent.review_id,)
+                ).fetchone()
+                if successor is not None:
+                    raise ImmutableRecordConflict("review revisions must supersede the latest version")
+            self._connection.execute(
+                """
+                INSERT INTO research_reviews (
+                    review_id, target_type, target_id, decision, reviewer_id, role, rationale,
+                    evidence_ids_json, information_cutoff, generated_at, available_to_model_at,
+                    method_version, model_version, prompt_version, ontology_version, data_snapshot_id,
+                    basis_review_ids_json, supersedes_review_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.review_id, record.target_type.value, record.target_id, record.decision.value,
+                    record.reviewer_id, record.role.value, record.rationale, encode_string_tuple(record.evidence_ids),
+                    encode_datetime(record.information_cutoff), encode_datetime(record.generated_at),
+                    encode_datetime(record.available_to_model_at), record.method_version,
+                    record.model_version, record.prompt_version, record.ontology_version, record.data_snapshot_id,
+                    encode_string_tuple(record.basis_review_ids), record.supersedes_review_id,
+                    record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.review_id, inserted=True)
+
+    def append_reviews(self, records: tuple[ResearchReview, ...]) -> tuple[AppendResult, ...]:
+        """Atomically append supplied reviews with parents and basis reviews first."""
+        if not isinstance(records, tuple) or not records or any(
+            not isinstance(record, ResearchReview) for record in records
+        ):
+            raise ValueError("records must be a non-empty tuple of ResearchReview values")
+        if len({record.review_id for record in records}) != len(records):
+            raise ValueError("records must have unique review IDs")
+        with self._write_transaction():
+            return tuple(self.append_review(record) for record in records)
+
+    @staticmethod
+    def _review_from_row(row: sqlite3.Row) -> ResearchReview:
+        record = ResearchReview(
+            review_id=row["review_id"], target_type=ReviewTargetType(row["target_type"]),
+            target_id=row["target_id"], decision=ReviewDecision(row["decision"]), reviewer_id=row["reviewer_id"],
+            role=ReviewRole(row["role"]), rationale=row["rationale"],
+            evidence_ids=decode_string_tuple(row["evidence_ids_json"]),
+            information_cutoff=decode_datetime(row["information_cutoff"]),
+            generated_at=decode_datetime(row["generated_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            method_version=row["method_version"], model_version=row["model_version"],
+            prompt_version=row["prompt_version"], ontology_version=row["ontology_version"],
+            data_snapshot_id=row["data_snapshot_id"],
+            basis_review_ids=decode_string_tuple(row["basis_review_ids_json"]),
+            supersedes_review_id=row["supersedes_review_id"],
+        )
+        if immutable_record_hash(record) != row["record_hash"]:
+            raise ImmutableRecordConflict("stored review does not match its immutable hash")
+        return record
+
+    def get_review(self, review_id: str, *, as_of: datetime | None = None) -> ResearchReview | None:
+        _require_text("review_id", review_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM research_reviews WHERE review_id = ?"
+        params: list[object] = [review_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._review_from_row(row)
+
+    def list_reviews(
+        self, *, target_type: ReviewTargetType | None = None, target_id: str | None = None,
+        as_of: datetime | None = None, active_only: bool = False,
+    ) -> tuple[ResearchReview, ...]:
+        """Return review history or visible tails without deriving a winning decision."""
+        if target_type is not None and not isinstance(target_type, ReviewTargetType):
+            raise ValueError("target_type must be a ReviewTargetType")
+        if target_id is not None:
+            _require_text("target_id", target_id)
+            if target_type is None:
+                raise ValueError("target_id requires target_type")
+        if not isinstance(active_only, bool):
+            raise ValueError("active_only must be a bool")
+        cutoff = self._article_cutoff(as_of)
+        clauses: list[str] = []
+        params: list[object] = []
+        if target_type is not None:
+            clauses.append("r.target_type = ?")
+            params.append(target_type.value)
+        if target_id is not None:
+            clauses.append("r.target_id = ?")
+            params.append(target_id)
+        if cutoff is not None:
+            clauses.append("r.available_to_model_at <= ?")
+            params.append(cutoff)
+        if active_only:
+            child_cutoff = ""
+            if cutoff is not None:
+                child_cutoff = " AND child.available_to_model_at <= ?"
+                params.append(cutoff)
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM research_reviews child "
+                "WHERE child.supersedes_review_id = r.review_id" + child_cutoff + ")"
+            )
+        query = "SELECT r.* FROM research_reviews r"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY r.available_to_model_at, r.generated_at, r.review_id"
+        rows = self._connection.execute(query, tuple(params)).fetchall()
+        return tuple(self._review_from_row(row) for row in rows)
+
+    def append_extraction_run(
+        self, record: ExtractionRun, claims: tuple[StructuredClaim, ...]
+    ) -> AppendResult:
+        """Atomically seal source/rules provenance, generated claims, and abstentions.
+
+        Claim inputs must match the run context exactly. Exact retries verify
+        the actual stored claims; an unchanged run ID cannot conceal a changed
+        claim payload. Raw SQL does not validate nested JSON references or spans.
+        """
+        if not isinstance(record, ExtractionRun):
+            raise ValueError("record must be an ExtractionRun")
+        if not isinstance(claims, tuple) or any(not isinstance(claim, StructuredClaim) for claim in claims):
+            raise ValueError("claims must be a tuple of StructuredClaim values")
+        if tuple(claim.claim_id for claim in claims) != record.claim_ids:
+            raise ReferentialIntegrityError("claim inputs must match the extraction run's ordered claim IDs")
+        context_fields = (
+            "information_cutoff", "generated_at", "available_to_model_at", "extractor_version",
+            "ontology_version", "data_snapshot_id",
+        )
+        for claim in claims:
+            if any(getattr(claim, field) != getattr(record, field) for field in context_fields):
+                raise ReferentialIntegrityError("claim context must match its extraction run")
+            if (claim.model_version != "deterministic-rules-v1"
+                    or claim.prompt_version != "not_applicable_no_prompt"):
+                raise ReferentialIntegrityError("claim must identify the deterministic extraction model and prompt")
+            if claim.evidence_ids != (record.evidence_id,):
+                raise ReferentialIntegrityError("extracted claims must cite only the run's source evidence")
+        record_hash = immutable_record_hash(record)
+        with self._write_transaction():
+            evidence = self._entity_evidence_at(
+                tuple(dict.fromkeys((record.evidence_id, record.rules_evidence_id))), record.information_cutoff,
+            )
+            if evidence[record.rules_evidence_id].content_hash != record.rules_content_hash:
+                raise ReferentialIntegrityError("rules content hash must match the persisted rules evidence")
+            source_content = evidence[record.evidence_id].raw_content
+            for abstention in record.abstentions:
+                span = abstention.span
+                if (span.evidence_id != record.evidence_id or span.end > len(source_content)
+                        or source_content[span.start:span.end] != span.quote):
+                    raise ReferentialIntegrityError("abstention must cite an exact span of the run's source evidence")
+            existing = self.get_extraction_run(record.run_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.run_id, record_hash=record_hash,
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                for claim in claims:
+                    stored = self.get_claim(claim.claim_id)
+                    if stored is None:
+                        raise ReferentialIntegrityError("stored extraction run references a missing claim")
+                    if immutable_record_hash(stored) != immutable_record_hash(claim):
+                        raise ImmutableRecordConflict("retry claim payload differs from its stored record")
+                return result
+            if claims:
+                self.append_claims(claims)
+            abstentions_json = json.dumps([
+                {"span": {"evidence_id": item.span.evidence_id, "start": item.span.start,
+                          "end": item.span.end, "quote": item.span.quote}, "reason": item.reason}
+                for item in record.abstentions
+            ], ensure_ascii=False, separators=(",", ":"))
+            self._connection.execute(
+                """
+                INSERT INTO extraction_runs (
+                    run_id, evidence_id, rules_evidence_id, rules_content_hash, claim_ids_json,
+                    abstentions_json, information_cutoff, generated_at, available_to_model_at,
+                    extractor_version, ontology_version, data_snapshot_id, record_hash, inserted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.run_id, record.evidence_id, record.rules_evidence_id, record.rules_content_hash,
+                    encode_string_tuple(record.claim_ids), abstentions_json,
+                    encode_datetime(record.information_cutoff), encode_datetime(record.generated_at),
+                    encode_datetime(record.available_to_model_at), record.extractor_version,
+                    record.ontology_version, record.data_snapshot_id, record_hash, self._inserted_at(),
+                ),
+            )
+        return AppendResult(record_id=record.run_id, inserted=True)
+
+    @staticmethod
+    def _extraction_run_from_row(row: sqlite3.Row) -> ExtractionRun:
+        values = json.loads(row["abstentions_json"])
+        span_fields = {"evidence_id", "start", "end", "quote"}
+        if not isinstance(values, list) or any(
+            not isinstance(value, dict) or set(value) != {"span", "reason"}
+            or not isinstance(value["span"], dict) or set(value["span"]) != span_fields
+            for value in values
+        ):
+            raise ValueError("stored abstentions must contain exact span and reason objects")
+        record = ExtractionRun(
+            run_id=row["run_id"], evidence_id=row["evidence_id"], rules_evidence_id=row["rules_evidence_id"],
+            rules_content_hash=row["rules_content_hash"], claim_ids=decode_string_tuple(row["claim_ids_json"]),
+            abstentions=tuple(ExtractionAbstention(span=EvidenceSpan(**value["span"]), reason=value["reason"])
+                              for value in values),
+            information_cutoff=decode_datetime(row["information_cutoff"]),
+            generated_at=decode_datetime(row["generated_at"]),
+            available_to_model_at=decode_datetime(row["available_to_model_at"]),
+            extractor_version=row["extractor_version"], ontology_version=row["ontology_version"],
+            data_snapshot_id=row["data_snapshot_id"],
+        )
+        if immutable_record_hash(record) != row["record_hash"]:
+            raise ImmutableRecordConflict("stored extraction run does not match its immutable hash")
+        return record
+
+    def get_extraction_run(self, run_id: str, *, as_of: datetime | None = None) -> ExtractionRun | None:
+        _require_text("run_id", run_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM extraction_runs WHERE run_id = ?"
+        params: list[object] = [run_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._extraction_run_from_row(row)
+
+    def list_extraction_runs(self, *, as_of: datetime | None = None) -> tuple[ExtractionRun, ...]:
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM extraction_runs"
+        params: tuple[object, ...] = ()
+        if cutoff is not None:
+            query += " WHERE available_to_model_at <= ?"
+            params = (cutoff,)
+        query += " ORDER BY available_to_model_at, generated_at, run_id"
+        rows = self._connection.execute(query, params).fetchall()
+        return tuple(self._extraction_run_from_row(row) for row in rows)
 
     def _entity_evidence_at(
         self, evidence_ids: tuple[str, ...], cutoff: datetime

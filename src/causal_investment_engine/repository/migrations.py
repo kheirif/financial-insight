@@ -936,6 +936,186 @@ _ENTITY_REGISTRY_STATEMENTS = (
 ) + _immutable_triggers("entity_definitions") + _immutable_triggers("claim_mentions")
 
 
+_REVIEW_EXTRACTION_STATEMENTS = (
+    """
+    CREATE TABLE research_reviews (
+        review_id TEXT PRIMARY KEY NOT NULL,
+        target_type TEXT NOT NULL CHECK (target_type IN ('claim', 'mention', 'causal_edge')),
+        target_id TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('accept', 'reject', 'abstain')),
+        reviewer_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('review', 'adjudication')),
+        rationale TEXT NOT NULL,
+        evidence_ids_json TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        method_version TEXT NOT NULL,
+        model_version TEXT NOT NULL,
+        prompt_version TEXT NOT NULL,
+        ontology_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        basis_review_ids_json TEXT NOT NULL,
+        supersedes_review_id TEXT REFERENCES research_reviews(review_id) ON DELETE RESTRICT,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (length(CAST(review_id AS BLOB)) > 0 AND length(CAST(target_id AS BLOB)) > 0),
+        CHECK (length(CAST(reviewer_id AS BLOB)) > 0 AND length(CAST(rationale AS BLOB)) > 0),
+        CHECK (length(CAST(method_version AS BLOB)) > 0 AND length(CAST(model_version AS BLOB)) > 0),
+        CHECK (length(CAST(prompt_version AS BLOB)) > 0 AND length(CAST(ontology_version AS BLOB)) > 0),
+        CHECK (length(CAST(data_snapshot_id AS BLOB)) > 0),
+        CHECK (information_cutoff <= generated_at AND generated_at <= available_to_model_at),
+        CHECK (supersedes_review_id IS NULL OR review_id <> supersedes_review_id)
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_review_root
+        ON research_reviews(target_type, target_id, reviewer_id, role)
+        WHERE supersedes_review_id IS NULL
+    """,
+    """
+    CREATE UNIQUE INDEX uq_review_successor ON research_reviews(supersedes_review_id)
+    """,
+    """
+    CREATE INDEX idx_reviews_available
+        ON research_reviews(available_to_model_at, generated_at, review_id)
+    """,
+    """
+    CREATE INDEX idx_reviews_target_available
+        ON research_reviews(target_type, target_id, available_to_model_at, generated_at, review_id)
+    """,
+    """
+    CREATE TRIGGER research_reviews_reject_conflicting_insert
+    BEFORE INSERT ON research_reviews
+    WHEN EXISTS (
+        SELECT 1 FROM research_reviews
+        WHERE review_id = NEW.review_id OR supersedes_review_id = NEW.supersedes_review_id
+           OR (NEW.supersedes_review_id IS NULL AND supersedes_review_id IS NULL
+               AND target_type = NEW.target_type AND target_id = NEW.target_id
+               AND reviewer_id = NEW.reviewer_id AND role = NEW.role)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'research_reviews is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER research_reviews_require_existing_target
+    BEFORE INSERT ON research_reviews
+    WHEN (NEW.target_type = 'claim' AND NOT EXISTS (
+        SELECT 1 FROM structured_claims WHERE claim_id = NEW.target_id
+    )) OR (NEW.target_type = 'mention' AND NOT EXISTS (
+        SELECT 1 FROM claim_mentions WHERE mention_id = NEW.target_id
+    )) OR (NEW.target_type = 'causal_edge' AND NOT EXISTS (
+        SELECT 1 FROM causal_edges WHERE edge_id = NEW.target_id
+    ))
+    BEGIN
+        SELECT RAISE(ABORT, 'review target must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER research_reviews_require_existing_parent
+    BEFORE INSERT ON research_reviews
+    WHEN NEW.supersedes_review_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM research_reviews WHERE review_id = NEW.supersedes_review_id
+          AND target_type = NEW.target_type AND target_id = NEW.target_id
+          AND reviewer_id = NEW.reviewer_id AND role = NEW.role
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'review parent must already exist for the same target, reviewer, and role');
+    END
+    """,
+    """
+    CREATE TRIGGER research_reviews_reject_future_references
+    BEFORE INSERT ON research_reviews
+    WHEN (NEW.target_type = 'claim' AND EXISTS (
+        SELECT 1 FROM structured_claims WHERE claim_id = NEW.target_id
+          AND available_to_model_at > NEW.information_cutoff
+    )) OR (NEW.target_type = 'mention' AND EXISTS (
+        SELECT 1 FROM claim_mentions WHERE mention_id = NEW.target_id
+          AND available_to_model_at > NEW.information_cutoff
+    )) OR (NEW.target_type = 'causal_edge' AND EXISTS (
+        SELECT 1 FROM causal_edges WHERE edge_id = NEW.target_id
+          AND generated_at > NEW.information_cutoff
+    )) OR EXISTS (
+        SELECT 1 FROM research_reviews WHERE review_id = NEW.supersedes_review_id
+          AND available_to_model_at > NEW.information_cutoff
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'review references were unavailable at the information cutoff');
+    END
+    """,
+    """
+    CREATE TABLE extraction_runs (
+        run_id TEXT PRIMARY KEY NOT NULL,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        rules_evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        rules_content_hash TEXT NOT NULL CHECK (
+            length(rules_content_hash) = 64 AND rules_content_hash NOT GLOB '*[^0-9a-f]*'
+        ),
+        claim_ids_json TEXT NOT NULL,
+        abstentions_json TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        extractor_version TEXT NOT NULL,
+        ontology_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (length(CAST(run_id AS BLOB)) > 0 AND length(CAST(extractor_version AS BLOB)) > 0),
+        CHECK (length(CAST(ontology_version AS BLOB)) > 0 AND length(CAST(data_snapshot_id AS BLOB)) > 0),
+        CHECK (information_cutoff <= generated_at AND generated_at <= available_to_model_at)
+    )
+    """,
+    """
+    CREATE INDEX idx_extraction_runs_available
+        ON extraction_runs(available_to_model_at, generated_at, run_id)
+    """,
+    """
+    CREATE INDEX idx_extraction_runs_source ON extraction_runs(evidence_id, available_to_model_at)
+    """,
+    """
+    CREATE TRIGGER extraction_runs_reject_conflicting_insert
+    BEFORE INSERT ON extraction_runs
+    WHEN EXISTS (SELECT 1 FROM extraction_runs WHERE run_id = NEW.run_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'extraction_runs is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER extraction_runs_require_existing_evidence
+    BEFORE INSERT ON extraction_runs
+    WHEN NOT EXISTS (SELECT 1 FROM evidence_records WHERE evidence_id = NEW.evidence_id)
+      OR NOT EXISTS (SELECT 1 FROM evidence_records WHERE evidence_id = NEW.rules_evidence_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'extraction source and rules evidence must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER extraction_runs_reject_future_evidence
+    BEFORE INSERT ON extraction_runs
+    WHEN EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id IN (NEW.evidence_id, NEW.rules_evidence_id)
+          AND available_to_model_at > NEW.information_cutoff
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'extraction evidence was unavailable at the information cutoff');
+    END
+    """,
+    """
+    CREATE TRIGGER extraction_runs_require_rules_hash
+    BEFORE INSERT ON extraction_runs
+    WHEN EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.rules_evidence_id
+          AND content_hash <> NEW.rules_content_hash
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'extraction rules hash must match its persisted evidence');
+    END
+    """,
+) + _immutable_triggers("research_reviews") + _immutable_triggers("extraction_runs")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -971,6 +1151,11 @@ MIGRATIONS = (
         version=6,
         name="entity_registry_and_claim_mentions",
         statements=_ENTITY_REGISTRY_STATEMENTS,
+    ),
+    Migration(
+        version=7,
+        name="research_reviews_and_extraction_runs",
+        statements=_REVIEW_EXTRACTION_STATEMENTS,
     ),
 )
 
