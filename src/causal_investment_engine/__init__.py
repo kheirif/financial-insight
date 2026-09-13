@@ -30,6 +30,8 @@ from .company_ir import CompanyIRAdapter
 from .regulator_government import RegulatorGovernmentAdapter
 from .news import NewsProviderAdapter
 from .claims import ClaimExtractionService, EvidenceSpan, StructuredClaim
+from .assemblies import EventAssembly, EventAssemblyService
+from .graph import TemporalGraphSnapshot, validate_temporal_graph
 from .entities import (
     ClaimMention, EntityDefinition, EntityResolutionService, EntityType, MentionStatus,
 )
@@ -64,6 +66,8 @@ __all__ = [
     "ExtractionRun",
     "EvidenceStatus",
     "Event",
+    "EventAssembly",
+    "EventAssemblyService",
     "Forecast",
     "Horizon",
     "IngestionEnvelope",
@@ -92,4 +96,6 @@ __all__ = [
     "SourceUse",
     "StructuredClaim",
     "SQLiteResearchRepository",
+    "TemporalGraphSnapshot",
+    "validate_temporal_graph",
 ]

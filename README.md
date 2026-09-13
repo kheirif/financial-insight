@@ -248,3 +248,11 @@ offline software work from real-data release and promotion gates.
 Do not commit brokerage credentials, account identifiers, paid data, personal transaction exports, or production secrets. Use synthetic fixtures in tests.
 
 The system is for investment research and decision support. Historical simulations and model forecasts are not proof of future returns. Live trading, personalized advice to third parties, and performance marketing remain out of scope pending separate legal, compliance, security, and validation work.
+
+Claims-to-events assembly and temporal graph snapshots are implemented for supplied
+offline inputs. They pin immutable research versions at explicit cutoffs, reject
+contemporaneous cycles, allow strictly lagged feedback, and check paths to financial
+drivers. Review acceptance preserves hypotheses without establishing causality. See
+[the contract](docs/temporal_graph.md) and run
+`python examples/temporal_graph_assembly.py` for a synthetic replay. Migration 8
+preserves existing audit records; financial translation and real-data gates remain open.

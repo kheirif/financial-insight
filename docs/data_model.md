@@ -32,7 +32,7 @@ All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
 `Scenario`, `Forecast`, `SourceDefinition`, `IngestionEnvelope`,
 `ArticleRelationship`, `ArticleRelationshipRetraction`, `ArticleFamily`, and
 `StructuredClaim`, `EntityDefinition`, `ClaimMention`, `ResearchReview`, and
-`ExtractionRun`) require
+`ExtractionRun`, `EventAssembly`, and `TemporalGraphSnapshot`) require
 timezone-aware datetime inputs and normalize them to UTC before ordering or
 context comparisons. Optional timestamps remain `None` when omitted. The four
 source timestamps retain their distinct meanings.
@@ -570,3 +570,13 @@ After a migration has reached a shared branch:
 - preserve existing audit records and time semantics.
 
 SQLite is the initial research-store implementation. The public contracts and repository semantics should remain portable to PostgreSQL if scale, concurrency, or operational requirements later justify it.
+
+### Event assemblies and temporal graph snapshots
+
+Migration 8 adds immutable `EventAssembly` and `TemporalGraphSnapshot` records with
+explicit reference pins, cutoff/generation/model-availability times, and method,
+model, prompt, ontology, and data-snapshot provenance. Event/assembly writes are
+atomic. Graphs reject contemporaneous cycles and require financial-driver paths,
+while permitting strictly lagged feedback. All prior fields and hashes are unchanged.
+See [the temporal graph contract](temporal_graph.md) for evidence closure, version
+selection, review semantics, source-time aggregation, SQL limits, and the additive APIs.
