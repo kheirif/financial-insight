@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "rule_version": "english-line-cues-v1",
+  "ontology_version": "synthetic-semiconductor-claims-v1",
+  "claim_types": {
+    "capacity_expansion": ["capacity expansion", "new fab"],
+    "earnings_guidance": ["revenue guidance", "earnings guidance"],
+    "export_control_change": ["export restriction", "export restrictions"]
+  },
+  "status_cues": {
+    "rumor": ["rumor", "rumored"],
+    "reported": ["reports", "reported", "announces"],
+    "confirmed": ["confirms", "confirmed"],
+    "denied": ["denies", "denied"]
+  },
+  "negation_cues": [
+    "not", "never", "no", "without", "isn't", "wasn't", "didn't",
+    "cannot", "can't", "unconfirmed", "unverified", "unlikely"
+  ]
+}
