@@ -17,6 +17,8 @@ from ..article_families import (
     _derive_article_families,
 )
 from ..claims import EvidenceSpan, StructuredClaim
+from ..assemblies import EventAssembly
+from ..graph import TemporalGraphSnapshot, validate_temporal_graph
 from ..entities import ClaimMention, EntityDefinition, EntityType, MentionStatus
 from ..extraction import ExtractionAbstention, ExtractionRun
 from ..reviews import ResearchReview, ReviewDecision, ReviewRole, ReviewTargetType
@@ -47,6 +49,7 @@ from .errors import (
 )
 from .migrations import MIGRATIONS, apply_migrations
 from .serialization import (
+    canonical_record_json,
     decode_datetime,
     decode_optional_datetime,
     decode_string_tuple,
@@ -1868,7 +1871,7 @@ class SQLiteResearchRepository:
 
     def append_event(self, event: Event) -> AppendResult:
         record_hash = immutable_record_hash(event)
-        with self._connection:
+        with self._write_transaction():
             existing = self._existing_hash("events", "event_id", event.event_id)
             result = self._idempotent_or_conflict(
                 record_id=event.event_id,
@@ -2068,7 +2071,7 @@ class SQLiteResearchRepository:
 
     def append_causal_edge(self, edge: CausalEdge) -> AppendResult:
         record_hash = immutable_record_hash(edge)
-        with self._connection:
+        with self._write_transaction():
             existing = self._existing_hash("causal_edges", "edge_id", edge.edge_id)
             result = self._idempotent_or_conflict(
                 record_id=edge.edge_id,
@@ -2193,7 +2196,7 @@ class SQLiteResearchRepository:
         if len(context) != 1:
             raise ValueError("all scenarios in a set must share the same context")
 
-        with self._connection:
+        with self._write_transaction():
             existing_rows = self._connection.execute(
                 """
                 SELECT scenario_id, record_hash
@@ -2315,7 +2318,7 @@ class SQLiteResearchRepository:
 
     def append_forecast(self, forecast: Forecast) -> AppendResult:
         record_hash = immutable_record_hash(forecast)
-        with self._connection:
+        with self._write_transaction():
             existing = self._existing_hash(
                 "forecasts", "forecast_id", forecast.forecast_id
             )
@@ -2502,3 +2505,255 @@ class SQLiteResearchRepository:
         query += " ORDER BY generated_at, forecast_id"
         rows = self._connection.execute(query, tuple(params)).fetchall()
         return tuple(self._forecast_from_row(row) for row in rows)
+
+    @staticmethod
+    def _require_snapshot_input(
+        record: StructuredClaim | ClaimMention | EntityDefinition | ResearchReview | EventAssembly | None,
+        label: str, cutoff: datetime,
+    ) -> None:
+        if record is None:
+            raise ReferentialIntegrityError(f"unknown {label}")
+        if record.available_to_model_at > cutoff:
+            raise PointInTimeIntegrityError(f"{label} was unavailable at the information cutoff")
+
+    def _pinned_entities(
+        self, version_ids: tuple[str, ...], cutoff: datetime, ontology_version: str
+    ) -> tuple[EntityDefinition, ...]:
+        entities: list[EntityDefinition] = []
+        for version_id in version_ids:
+            entity = self.get_entity_version(version_id)
+            self._require_snapshot_input(entity, "entity version", cutoff)
+            if not entity.enabled or entity.ontology_version != ontology_version:
+                raise ReferentialIntegrityError("pinned entities must be enabled with matching ontology")
+            entities.append(entity)
+        if len({entity.entity_id for entity in entities}) != len(entities):
+            raise ReferentialIntegrityError("pin exactly one version per entity identity")
+        return tuple(entities)
+
+    def _pinned_review_evidence(
+        self, review_ids: tuple[str, ...], targets: set[tuple[ReviewTargetType, str]],
+        cutoff: datetime, ontology_version: str,
+    ) -> set[str]:
+        # Pin supplied decisions and their adjudication basis; do not infer a vote,
+        # promote a claim's status, or certify an edge's causal validity.
+        evidence: set[str] = set()
+        pending = list(review_ids)
+        visited: set[str] = set()
+        while pending:
+            review_id = pending.pop()
+            if review_id in visited:
+                continue
+            visited.add(review_id)
+            review = self.get_review(review_id)
+            self._require_snapshot_input(review, "review", cutoff)
+            if (review.target_type, review.target_id) not in targets:
+                raise ReferentialIntegrityError("review must target an exact pinned input")
+            if review.ontology_version != ontology_version:
+                raise ReferentialIntegrityError("review and snapshot ontology versions must match")
+            evidence.update(review.evidence_ids)
+            pending.extend(review.basis_review_ids)
+        return evidence
+
+    def _insert_snapshot(self, record: EventAssembly | TemporalGraphSnapshot) -> None:
+        table = "event_assemblies" if isinstance(record, EventAssembly) else "temporal_graph_snapshots"
+        values = json.loads(canonical_record_json(record))
+        values = {(key + "_json" if isinstance(value, list) else key):
+                  (encode_string_tuple(tuple(value)) if isinstance(value, list) else value)
+                  for key, value in values.items()}
+        values.update(record_hash=immutable_record_hash(record), inserted_at=self._inserted_at())
+        self._connection.execute(
+            f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+            tuple(values.values()),
+        )
+
+    @staticmethod
+    def _snapshot_from_row(
+        row: sqlite3.Row, *, graph: bool,
+    ) -> EventAssembly | TemporalGraphSnapshot:
+        values = dict(row)
+        expected_hash = values.pop("record_hash")
+        values.pop("inserted_at")
+        values = {(key[:-5] if key.endswith("_json") else key):
+                  (decode_string_tuple(value) if key.endswith("_json") else value)
+                  for key, value in values.items()}
+        for name in ("information_cutoff", "generated_at", "available_to_model_at"):
+            values[name] = decode_datetime(values[name])
+        if graph:
+            values["horizon"] = Horizon(values["horizon"])
+            record = TemporalGraphSnapshot(**values)
+        else:
+            record = EventAssembly(**values)
+        if immutable_record_hash(record) != expected_hash:
+            raise ImmutableRecordConflict("stored analytical snapshot does not match its immutable hash")
+        return record
+
+    def append_event_assembly(self, event: Event, record: EventAssembly) -> AppendResult:
+        """Atomically append a supplied event and its exact, model-visible input pins.
+
+        Claims must agree on declared type/status. Summary and scores remain
+        supplied judgments. No semantic entailment, identity or truth is inferred.
+        """
+        if not isinstance(event, Event) or not isinstance(record, EventAssembly):
+            raise ValueError("event and record must be Event and EventAssembly values")
+        if (event.event_id != record.event_id
+                or event.available_to_model_at != record.available_to_model_at):
+            raise ReferentialIntegrityError("event and assembly must share ID and model availability")
+        with self._write_transaction():
+            existing = self.get_event_assembly(record.assembly_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.assembly_id, record_hash=immutable_record_hash(record),
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                # Retry includes the immutable event payload, not only its pins.
+                self.append_event(event)
+                return result
+            if self.get_event(event.event_id) is not None:
+                raise ImmutableRecordConflict("an existing event cannot acquire new assembly provenance")
+            cutoff = record.information_cutoff
+            if event.parent_event_id is not None:
+                self._visible_event_row(event.parent_event_id, cutoff)
+            evidence_ids: set[str] = set()
+            claim_evidence_ids: set[str] = set()
+            for claim_id in record.claim_ids:
+                claim = self.get_claim(claim_id)
+                self._require_snapshot_input(claim, "claim", cutoff)
+                if (claim.claim_type != event.event_type or claim.status != event.evidence_status
+                        or claim.ontology_version != record.ontology_version):
+                    raise ReferentialIntegrityError("claims must match event type/status and assembly ontology")
+                claim_evidence_ids.update(span.evidence_id for span in claim.spans)
+            evidence_ids.update(claim_evidence_ids)
+            mentioned_claims: set[str] = set()
+            mentioned_versions: set[str] = set()
+            for mention_id in record.mention_ids:
+                mention = self.get_claim_mention(mention_id)
+                self._require_snapshot_input(mention, "mention", cutoff)
+                if (mention.claim_id not in record.claim_ids or mention.status is not MentionStatus.RESOLVED
+                        or mention.ontology_version != record.ontology_version):
+                    raise ReferentialIntegrityError("assembly mentions must resolve pinned claims in its ontology")
+                mentioned_claims.add(mention.claim_id)
+                mentioned_versions.update(mention.entity_version_ids)
+                evidence_ids.update(mention.basis_evidence_ids)
+                evidence_ids.add(mention.span.evidence_id)
+            if mentioned_claims != set(record.claim_ids) or mentioned_versions != set(record.entity_version_ids):
+                raise ReferentialIntegrityError("each claim needs a resolved mention and exact entity-version pins")
+            entities = self._pinned_entities(record.entity_version_ids, cutoff, record.ontology_version)
+            if set(event.entities) != {entity.entity_id for entity in entities}:
+                raise ReferentialIntegrityError("event entities must be the pinned stable entity IDs")
+            for entity in entities:
+                evidence_ids.update(entity.evidence_ids)
+            targets = {(ReviewTargetType.CLAIM, value) for value in record.claim_ids}
+            targets.update((ReviewTargetType.MENTION, value) for value in record.mention_ids)
+            evidence_ids.update(self._pinned_review_evidence(
+                record.review_ids, targets, cutoff, record.ontology_version
+            ))
+            if set(record.evidence_ids) != evidence_ids or set(event.evidence_ids) != evidence_ids:
+                raise ReferentialIntegrityError("event and assembly evidence must equal the pinned input evidence closure")
+            evidence = self._entity_evidence_at(record.evidence_ids, cutoff)
+            sources = [evidence[value] for value in sorted(claim_evidence_ids)]
+            updates = [source.last_updated_at for source in sources if source.last_updated_at is not None]
+            if (event.first_published_at != min(source.first_published_at for source in sources)
+                    or event.retrieved_at != max(source.retrieved_at for source in sources)
+                    or event.last_updated_at != (max(updates) if updates else None)):
+                raise ReferentialIntegrityError("event source times must summarize the cited claim source versions")
+            if not any((event.source_name, event.source_tier) == (source.source_name, source.source_tier)
+                       for source in sources):
+                raise ReferentialIntegrityError("event attribution must name a cited claim source")
+            self.append_event(event)
+            self._insert_snapshot(record)
+        return AppendResult(record_id=record.assembly_id, inserted=True)
+
+    def get_event_assembly(
+        self, assembly_id: str, *, as_of: datetime | None = None
+    ) -> EventAssembly | None:
+        _require_text("assembly_id", assembly_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM event_assemblies WHERE assembly_id = ?"
+        params: list[object] = [assembly_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._snapshot_from_row(row, graph=False)
+
+    def list_event_assemblies(self, *, as_of: datetime | None = None) -> tuple[EventAssembly, ...]:
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM event_assemblies"
+        if cutoff is not None:
+            query += " WHERE available_to_model_at <= ?"
+        query += " ORDER BY available_to_model_at, assembly_id"
+        rows = self._connection.execute(query, () if cutoff is None else (cutoff,)).fetchall()
+        return tuple(self._snapshot_from_row(row, graph=False) for row in rows)
+
+    def append_temporal_graph_snapshot(self, record: TemporalGraphSnapshot) -> AppendResult:
+        """Persist a structurally checked hypothesis graph, never causal validation."""
+        if not isinstance(record, TemporalGraphSnapshot):
+            raise ValueError("record must be a TemporalGraphSnapshot")
+        with self._write_transaction():
+            existing = self.get_temporal_graph_snapshot(record.snapshot_id)
+            result = self._idempotent_or_conflict(
+                record_id=record.snapshot_id, record_hash=immutable_record_hash(record),
+                existing_hash=None if existing is None else immutable_record_hash(existing),
+            )
+            if result is not None:
+                return result
+            cutoff = record.information_cutoff
+            assembly = self.get_event_assembly(record.assembly_id)
+            self._require_snapshot_input(assembly, "assembly", cutoff)
+            if assembly.ontology_version != record.ontology_version:
+                raise ReferentialIntegrityError("graph and assembly ontology versions must match")
+            entities = self._pinned_entities(record.entity_version_ids, cutoff, record.ontology_version)
+            # An assembled identity cannot silently change version downstream.
+            if not set(assembly.entity_version_ids).issubset(record.entity_version_ids):
+                raise ReferentialIntegrityError("graph must retain all assembly entity-version pins")
+            evidence_ids = set(assembly.evidence_ids)
+            for entity in entities:
+                evidence_ids.update(entity.evidence_ids)
+            edges: list[CausalEdge] = []
+            for edge_id in record.edge_ids:
+                row = self._connection.execute("SELECT * FROM causal_edges WHERE edge_id = ?", (edge_id,)).fetchone()
+                if row is None:
+                    raise ReferentialIntegrityError("unknown graph edge")
+                edge = self._edge_from_row(row)
+                if immutable_record_hash(edge) != row["record_hash"]:
+                    raise ImmutableRecordConflict("stored causal edge does not match its immutable hash")
+                if edge.generated_at > cutoff:
+                    raise PointInTimeIntegrityError("edge was unavailable at the information cutoff")
+                if edge.event_id != assembly.event_id:
+                    raise ReferentialIntegrityError("graph edges must reference the assembled event")
+                edges.append(edge)
+                evidence_ids.update(edge.evidence_ids)
+            targets = {(ReviewTargetType.CAUSAL_EDGE, value) for value in record.edge_ids}
+            evidence_ids.update(self._pinned_review_evidence(
+                record.review_ids, targets, cutoff, record.ontology_version
+            ))
+            if set(record.evidence_ids) != evidence_ids:
+                raise ReferentialIntegrityError("graph evidence must equal the pinned input evidence closure")
+            self._entity_evidence_at(record.evidence_ids, cutoff)
+            validate_temporal_graph(tuple(edges), entities)
+            self._insert_snapshot(record)
+        return AppendResult(record_id=record.snapshot_id, inserted=True)
+
+    def get_temporal_graph_snapshot(
+        self, snapshot_id: str, *, as_of: datetime | None = None
+    ) -> TemporalGraphSnapshot | None:
+        _require_text("snapshot_id", snapshot_id)
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM temporal_graph_snapshots WHERE snapshot_id = ?"
+        params: list[object] = [snapshot_id]
+        if cutoff is not None:
+            query += " AND available_to_model_at <= ?"
+            params.append(cutoff)
+        row = self._connection.execute(query, tuple(params)).fetchone()
+        return None if row is None else self._snapshot_from_row(row, graph=True)
+
+    def list_temporal_graph_snapshots(
+        self, *, as_of: datetime | None = None
+    ) -> tuple[TemporalGraphSnapshot, ...]:
+        cutoff = self._article_cutoff(as_of)
+        query = "SELECT * FROM temporal_graph_snapshots"
+        if cutoff is not None:
+            query += " WHERE available_to_model_at <= ?"
+        query += " ORDER BY available_to_model_at, snapshot_id"
+        rows = self._connection.execute(query, () if cutoff is None else (cutoff,)).fetchall()
+        return tuple(self._snapshot_from_row(row, graph=True) for row in rows)

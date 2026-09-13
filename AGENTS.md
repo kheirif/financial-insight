@@ -65,6 +65,16 @@ For every behavior change:
 
 The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, offline adapters, article relationships, structured claims, and versioned entity/mention layer are implemented. Immutable research reviews and adjudication preserve explicit decisions. The deterministic extraction baseline records rules provenance, exact source spans, and abstentions, with a frozen synthetic evaluation fixture.
 
+Immutable event assemblies and horizon-specific temporal graph snapshots now pin
+claims, mentions, entity versions, reviews, evidence, and analytical provenance.
+Contemporaneous cycles are rejected; strictly lagged feedback must reach financial
+drivers. Composed analytical writers preserve caller transactions with savepoints.
+
 ## Next scoped ticket
 
-Implement the claims-to-events assembly bridge and temporal graph validation, following `CODEX.md` and `docs/implementation_status.md`. Pin claims, mentions, entity versions, reviews, evidence, and analytical provenance at explicit cutoffs. Reject contemporaneous cycles while allowing strictly lagged cycles, and check paths to financial drivers. Modernize composed analytical writes to the existing transaction/savepoint pattern. Accepted reviews retain hypotheses; they do not establish causal validity. Use synthetic fixtures and no external model/provider or brokerage calls.
+Implement versioned financial assumptions and scenario-specific operating/financial
+ranges with monitoring requirements, following `CODEX.md` and
+`docs/implementation_status.md`. Harden probability helpers for finite inputs and
+extreme weights before using them in financial translation. Preserve explicit
+cutoffs, immutable evidence references, horizon separation, and forward-only
+migrations. Use synthetic fixtures and no external model/provider or brokerage calls.

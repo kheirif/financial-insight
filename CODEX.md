@@ -261,10 +261,13 @@ storage and validation of supplied extraction results are also implemented.
 The versioned entity registry and explicit claim-mention links are implemented.
 Research reviews and a deterministic extraction baseline are implemented with
 point-in-time provenance, explicit abstentions, and frozen synthetic fixtures.
-Next work connects claims and mentions to immutable event assemblies and validates
-temporal graph snapshots with pinned entities, reviews, and financial-driver
-paths. Composed legacy analytical writers must use the transaction/savepoint
-pattern. Review acceptance keeps a hypothesis; it does not identify causality.
+Claims and mentions now connect to immutable event assemblies and temporal graph
+snapshots with pinned entities, reviews, explicit cutoffs, and financial-driver
+paths. Migration 8 preserves earlier audit records. Composed legacy analytical
+writers use the transaction/savepoint pattern. Review acceptance keeps a hypothesis;
+it does not identify causality. See `docs/temporal_graph.md`.
+Next work adds versioned financial assumptions and scenario-specific driver ranges,
+after hardening probability helpers for finite inputs and extreme weights.
 Follow `docs/implementation_status.md` for the
 remaining offline MVP sequence. Real-data extraction and forecast promotion gates
 remain separate from synthetic software checks. External model calls require a
@@ -296,4 +299,5 @@ python examples/structured_claim_extraction.py
 python examples/entity_resolution.py
 python examples/research_reviews.py
 python examples/extraction_evaluation.py
+python examples/temporal_graph_assembly.py
 ```

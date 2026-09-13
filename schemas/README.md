@@ -160,3 +160,8 @@ to existing domain-contract schemas. The current ingestion boundary checks
 pinned permissions but does not authenticate provider/publisher declarations or
 cross-check the adapter category and provider identity against the source policy.
 See the [news metadata specification](../docs/news_provider_adapter.md).
+
+- `event_assembly.schema.json` and `temporal_graph_snapshot.schema.json` describe
+  additive immutable input selections and analytical provenance. Persisted references,
+  exact evidence closure, chronology, and topology require repository validation.
+  See `docs/temporal_graph.md`; no existing schemas or audit contracts change.

@@ -1116,6 +1116,75 @@ _REVIEW_EXTRACTION_STATEMENTS = (
 ) + _immutable_triggers("research_reviews") + _immutable_triggers("extraction_runs")
 
 
+_ANALYTICAL_PROVENANCE_COLUMNS = """
+    evidence_ids_json TEXT NOT NULL,
+    information_cutoff TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    available_to_model_at TEXT NOT NULL,
+    method_version TEXT NOT NULL CHECK (length(CAST(method_version AS BLOB)) > 0),
+    model_version TEXT NOT NULL CHECK (length(CAST(model_version AS BLOB)) > 0),
+    prompt_version TEXT NOT NULL CHECK (length(CAST(prompt_version AS BLOB)) > 0),
+    ontology_version TEXT NOT NULL CHECK (length(CAST(ontology_version AS BLOB)) > 0),
+    data_snapshot_id TEXT NOT NULL CHECK (length(CAST(data_snapshot_id AS BLOB)) > 0),
+    record_hash TEXT NOT NULL,
+    inserted_at TEXT NOT NULL,
+    CHECK (information_cutoff <= generated_at AND generated_at <= available_to_model_at)
+"""
+
+_TEMPORAL_GRAPH_STATEMENTS = (
+    "CREATE TABLE event_assemblies ("
+    "assembly_id TEXT PRIMARY KEY NOT NULL CHECK (length(CAST(assembly_id AS BLOB)) > 0), "
+    "event_id TEXT NOT NULL UNIQUE REFERENCES events(event_id) ON DELETE RESTRICT, "
+    "claim_ids_json TEXT NOT NULL, mention_ids_json TEXT NOT NULL, "
+    "entity_version_ids_json TEXT NOT NULL, review_ids_json TEXT NOT NULL, "
+    + _ANALYTICAL_PROVENANCE_COLUMNS + ")",
+    "CREATE TABLE temporal_graph_snapshots ("
+    "snapshot_id TEXT PRIMARY KEY NOT NULL CHECK (length(CAST(snapshot_id AS BLOB)) > 0), "
+    "assembly_id TEXT NOT NULL REFERENCES event_assemblies(assembly_id) ON DELETE RESTRICT, "
+    "edge_ids_json TEXT NOT NULL, entity_version_ids_json TEXT NOT NULL, "
+    "review_ids_json TEXT NOT NULL, horizon TEXT NOT NULL CHECK (horizon IN ("
+    "'market_1d_5d', 'tactical_1w_12w', 'fundamental_1q_8q', 'structural_2y_5y')), "
+    + _ANALYTICAL_PROVENANCE_COLUMNS + ")",
+    "CREATE INDEX idx_assemblies_available ON event_assemblies(available_to_model_at, assembly_id)",
+    "CREATE INDEX idx_graph_snapshots_available ON temporal_graph_snapshots(available_to_model_at, snapshot_id)",
+    """
+    CREATE TRIGGER event_assemblies_reject_conflicting_insert
+    BEFORE INSERT ON event_assemblies
+    WHEN EXISTS (SELECT 1 FROM event_assemblies
+                 WHERE assembly_id = NEW.assembly_id OR event_id = NEW.event_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'event_assemblies is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER event_assemblies_require_event_time
+    BEFORE INSERT ON event_assemblies
+    WHEN NOT EXISTS (SELECT 1 FROM events WHERE event_id = NEW.event_id
+                     AND available_to_model_at = NEW.available_to_model_at)
+    BEGIN
+        SELECT RAISE(ABORT, 'assembly requires an event with matching availability');
+    END
+    """,
+    """
+    CREATE TRIGGER temporal_graph_snapshots_reject_conflicting_insert
+    BEFORE INSERT ON temporal_graph_snapshots
+    WHEN EXISTS (SELECT 1 FROM temporal_graph_snapshots WHERE snapshot_id = NEW.snapshot_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'temporal_graph_snapshots is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER temporal_graph_snapshots_require_visible_assembly
+    BEFORE INSERT ON temporal_graph_snapshots
+    WHEN NOT EXISTS (SELECT 1 FROM event_assemblies WHERE assembly_id = NEW.assembly_id
+                     AND available_to_model_at <= NEW.information_cutoff)
+    BEGIN
+        SELECT RAISE(ABORT, 'graph requires a model-visible assembly at its cutoff');
+    END
+    """,
+) + _immutable_triggers("event_assemblies") + _immutable_triggers("temporal_graph_snapshots")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -1156,6 +1225,11 @@ MIGRATIONS = (
         version=7,
         name="research_reviews_and_extraction_runs",
         statements=_REVIEW_EXTRACTION_STATEMENTS,
+    ),
+    Migration(
+        version=8,
+        name="event_assemblies_and_temporal_graph_snapshots",
+        statements=_TEMPORAL_GRAPH_STATEMENTS,
     ),
 )
 

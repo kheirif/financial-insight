@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/temporal_graph_snapshot.schema.json",
+  "title": "Immutable Temporal Graph Snapshot",
+  "description": "A supplied selection of causal hypotheses with pinned event assembly, entity versions, reviews, evidence, horizon, and analytical provenance. Structural validation and accepted reviews do not establish causal validity.",
+  "$comment": "This schema describes serialized TemporalGraphSnapshot values; no graph JSON parser is provided. Python clients explicitly construct enums, aware datetimes, and immutable tuples. Enable date-time format checks. Python additionally validates UTF-8 text and information_cutoff <= generated_at <= available_to_model_at after UTC normalization; unique identifier tuples sort lexically. The repository validates persisted references and point-in-time availability. Pure topology checks require exact stable entity_id endpoint coverage by one enabled version per node, reject cycles among edges whose minimum lag is zero, and require every non-financial-driver node to reach a declared financial driver. Lag bounds are nonnegative integers; a positive maximum alone does not make an edge strictly lagged. JSON Schema cannot enforce these cross-record and cross-field requirements.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "snapshot_id", "assembly_id", "edge_ids", "entity_version_ids", "review_ids",
+    "evidence_ids", "horizon", "information_cutoff", "generated_at",
+    "available_to_model_at", "method_version", "model_version", "prompt_version",
+    "ontology_version", "data_snapshot_id"
+  ],
+  "properties": {
+    "snapshot_id": {"$ref": "#/$defs/text"},
+    "assembly_id": {"$ref": "#/$defs/text"},
+    "edge_ids": {
+      "$ref": "#/$defs/identifiers",
+      "minItems": 1,
+      "description": "Exact persisted causal hypotheses selected for this snapshot."
+    },
+    "entity_version_ids": {
+      "$ref": "#/$defs/identifiers",
+      "minItems": 1,
+      "description": "Exact enabled versions, one per stable entity node, with no unused nodes."
+    },
+    "review_ids": {
+      "$ref": "#/$defs/identifiers",
+      "description": "Explicit selected review decisions; may be empty. Acceptance retains a hypothesis and does not establish truth."
+    },
+    "evidence_ids": {
+      "$ref": "#/$defs/identifiers",
+      "minItems": 1,
+      "description": "Canonical persisted evidence IDs supporting the selected inputs at the information cutoff."
+    },
+    "horizon": {
+      "enum": ["market_1d_5d", "tactical_1w_12w", "fundamental_1q_8q", "structural_2y_5y"]
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest knowledge permitted for all selected records."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared generation time, at or after information_cutoff."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Earliest snapshot visibility, at or after generated_at; governs inclusive point-in-time queries."
+    },
+    "method_version": {"$ref": "#/$defs/text"},
+    "model_version": {"$ref": "#/$defs/text"},
+    "prompt_version": {"$ref": "#/$defs/text"},
+    "ontology_version": {"$ref": "#/$defs/text"},
+    "data_snapshot_id": {"$ref": "#/$defs/text"}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "identifiers": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/text"}
+    }
+  }
+}

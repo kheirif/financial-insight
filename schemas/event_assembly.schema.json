@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/event_assembly.schema.json",
+  "title": "Immutable Event Assembly",
+  "description": "An explicit claims-to-event assembly with exact claim, mention, entity-version, review, and evidence pins plus point-in-time analytical provenance. Review decisions remain declarations and do not establish causal validity.",
+  "$comment": "This schema describes the serialized typed EventAssembly contract, not a JSON parser API. All fields are required. Clients construct aware datetimes and immutable tuples explicitly. Enable date-time format checking. Python validates UTF-8 encodability and cutoff <= generated <= available, and sorts unique identifier tuples lexically. The repository validates the supplied Event and its matching assembly, canonical model-visible references, claim type/status, resolved mention-to-entity links, exact evidence closure, and chosen review targets. Review references may be empty; chosen reviews retain any supplied decision, without an automatic acceptance or causal-validity gate. JSON Schema cannot enforce these persisted-reference or cross-record constraints.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "assembly_id", "event_id", "claim_ids", "mention_ids", "entity_version_ids",
+    "review_ids", "evidence_ids", "information_cutoff", "generated_at",
+    "available_to_model_at", "method_version", "model_version", "prompt_version",
+    "ontology_version", "data_snapshot_id"
+  ],
+  "properties": {
+    "assembly_id": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Immutable identity of this exact assembly and its analytical provenance."
+    },
+    "event_id": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Exact supplied event ID; the event and assembly are persisted together."
+    },
+    "claim_ids": {
+      "$ref": "#/$defs/required_identifiers",
+      "description": "Nonempty unique exact claim IDs, visible by the assembly information cutoff."
+    },
+    "mention_ids": {
+      "$ref": "#/$defs/required_identifiers",
+      "description": "Nonempty unique exact resolved mention IDs linking assembly claims to pinned entity versions."
+    },
+    "entity_version_ids": {
+      "$ref": "#/$defs/required_identifiers",
+      "description": "Nonempty unique exact entity-version IDs used by the pinned mention decisions."
+    },
+    "review_ids": {
+      "$ref": "#/$defs/identifiers",
+      "description": "Unique explicitly chosen review versions, visible by the cutoff; may be empty. Decisions are preserved without inferring approval or causal validity."
+    },
+    "evidence_ids": {
+      "$ref": "#/$defs/required_identifiers",
+      "description": "Nonempty unique canonical evidence IDs forming the exact supporting evidence closure of the pinned research inputs."
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest permitted knowledge time for every referenced research input and its supporting evidence."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared assembly generation time, at or after information_cutoff."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared earliest model-use time for the assembly, at or after generated_at; controls inclusive historical visibility."
+    },
+    "method_version": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Explicit version of the supplied assembly procedure."
+    },
+    "model_version": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Declared model version or an explicit no-model marker."
+    },
+    "prompt_version": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Declared prompt version or an explicit no-prompt marker."
+    },
+    "ontology_version": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Declared ontology version for the assembly and its pinned research context."
+    },
+    "data_snapshot_id": {
+      "$ref": "#/$defs/nonblank_text",
+      "description": "Explicit input snapshot declaration; no snapshot manifest is inferred or authenticated."
+    }
+  },
+  "$defs": {
+    "nonblank_text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "identifiers": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/nonblank_text"}
+    },
+    "required_identifiers": {
+      "$ref": "#/$defs/identifiers",
+      "minItems": 1
+    }
+  }
+}

@@ -105,6 +105,12 @@ Exit gate:
 
 ## Milestone 3 — Temporal causal graph
 
+Status: **offline assembly and structural validation implemented**. Migration 8
+pins claims, resolved mentions, entity versions, review declarations, evidence, and
+analytical provenance. Horizon-specific snapshots check contemporaneous cycles and
+financial-driver reachability while allowing strictly lagged feedback. See
+`temporal_graph.md`. This does not satisfy empirical causal-identification gates.
+
 Deliverables:
 
 - graph repository;

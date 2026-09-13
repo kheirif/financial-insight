@@ -12,8 +12,8 @@ remain required before calling the system a validated investment model.
 | Offline ingestion | Policy registry, supplied SEC/IR/regulator/government/news adapters, article relationships | Merged |
 | Structured claims | Exact evidence spans, strict supplied results, extraction provenance, migration 5 | Merged in PR #9 |
 | Entity registry | Versioned declarations, explicit claim mentions, ambiguity, migration 6 | Merged in PR #10 |
-| Reviews and extraction | Immutable review decisions, deterministic extraction baseline, frozen synthetic evaluation and abstention, migration 7 | Implemented; 579 tests and 9 examples pass locally; CI/merge pending |
-| Temporal graph | Claim-to-event assemblies, pinned entities/reviews, contemporaneous-cycle checks, lagged paths to financial drivers | Next |
+| Reviews and extraction | Immutable review decisions, deterministic extraction baseline, frozen synthetic evaluation and abstention, migration 7 | Merged in PR #11 |
+| Temporal graph | Claim-to-event assemblies, pinned entities/reviews, contemporaneous-cycle checks, lagged paths to financial drivers, migration 8 | Implemented; see `temporal_graph.md` |
 | Financial translation | Versioned assumptions, scenario-specific operating/financial ranges and monitoring requirements | Pending |
 | Outcome evaluation | Supplied point-in-time outcomes, baseline comparisons, calibration, controls/placebos and promotion gates | Pending |
 | Integrated product | Local CLI, event/claim/graph/scenario report, audit links, end-to-end demo and release report | Pending |
@@ -26,9 +26,8 @@ Run compilation, the complete unit/integration suite, editable installation, and
 all examples. CI covers Python 3.11, 3.12, and 3.13. Failed checks are repaired
 before merging; new migrations preserve all applied versions and audit rows.
 
-When composing the analytical pipeline, move the legacy event/edge/scenario/
-forecast writers to the established transaction/savepoint helper and test late
-failure rollback. Harden probability helpers for finite inputs and extreme
+The legacy event/edge/scenario/forecast writers now compose through the established
+transaction/savepoint helper, with late-failure rollback tests. Harden probability helpers for finite inputs and extreme
 weights before financial translation or evaluation uses them. Keep the mutable
 in-memory demonstration out of the final product path.
 
