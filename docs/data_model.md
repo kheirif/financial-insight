@@ -31,7 +31,7 @@ The repository rejects evidence unavailable at `information_cutoff`.
 All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
 `Scenario`, `Forecast`, `SourceDefinition`, `IngestionEnvelope`,
 `ArticleRelationship`, `ArticleRelationshipRetraction`, `ArticleFamily`, and
-`StructuredClaim`) require
+`StructuredClaim`, `EntityDefinition`, and `ClaimMention`) require
 timezone-aware datetime inputs and normalize them to UTC before ordering or
 context comparisons. Optional timestamps remain `None` when omitted. The four
 source timestamps retain their distinct meanings.
@@ -441,6 +441,22 @@ JSON, with no external calls. The complete public contract, transaction behavior
 single-root family rules, SQL enforcement limits, and citation semantics are in
 [the structured claims specification](structured_claims.md).
 
+### Entity registry and claim mentions
+
+Migration 6 adds `entity_definitions` and `claim_mentions`. Entity versions retain
+canonical names, aliases, types, ontology versions, supporting evidence IDs,
+observation times, and model availability. Each identity has one linear version
+chain. Latest queries follow visible lineage even when timestamps tie; disabled
+versions do not cause fallback to older aliases.
+
+Mention records cite a persisted model-visible claim, an exact contained evidence
+span, supporting evidence, and explicit candidate entity versions. Unresolved,
+ambiguous, and resolved states require zero, at least two, and one candidate,
+respectively. Revisions preserve the same claim/span scope and append immutable
+decisions. Active queries apply supersession only from its model availability.
+See [the complete entity and mention API](entity_registry.md) for reference checks,
+candidate matching, pinned versions, transaction behavior, and SQL guard limits.
+
 ### `events` and `event_evidence`
 
 An event is a point-in-time interpretation of one or more persisted evidence records. Evidence order is retained for deterministic reconstruction.
@@ -516,6 +532,11 @@ payloads, indexes, and insertion/mutation guards. Migrations 1–4 and all previ
 audit rows, hashes, and migration ledger entries remain unchanged. No claims are
 inferred or backfilled from old evidence or event records. Existing event,
 scenario, and forecast contracts remain unchanged.
+
+Migration 6 adds entity and mention tables, immutable payloads, indexes, and
+insertion/mutation guards. Migrations 1–5 and existing audit records remain
+unchanged. No identities or links are inferred or backfilled from existing
+tickers, free-text claims, or the static universe configuration.
 
 After a migration has reached a shared branch:
 

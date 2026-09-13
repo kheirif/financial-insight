@@ -5,6 +5,14 @@ These JSON Schemas describe the public Python contracts in
 `src/causal_investment_engine/article_families.py`, plus explicitly documented
 adapter metadata inputs.
 
+`entity_definition.schema.json` and `claim_mention.schema.json` describe the
+typed entity and mention contracts added by migration 6. Convert JSON enum and
+timestamp strings to Python members/aware datetimes and arrays to tuples before
+construction; this ticket introduces no JSON ingestion parser for these records.
+Python additionally validates strict types, UTC chronology, candidate counts,
+exact evidence spans, persisted references, and linear version/decision lineage.
+See [the entity registry specification](../docs/entity_registry.md).
+
 `structured_claim.schema.json` describes the immutable claim record and its
 exact evidence spans. `claim_extraction_result.schema.json` wraps one or more
 claims in a version-1 JSON submission for `ClaimExtractionService.submit_json`.

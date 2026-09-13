@@ -60,7 +60,7 @@ class ClaimMigrationTests(unittest.TestCase):
                         if definition[0] == "table"
                     }
             with SQLiteResearchRepository(database) as repo:
-                self.assertEqual(repo.schema_version, 5)
+                self.assertEqual(repo.schema_version, repo.latest_supported_schema_version)
                 after_schema = schema_snapshot(repo._connection)
                 for name, definition in before_schema.items():
                     self.assertEqual(after_schema[name], definition, name)

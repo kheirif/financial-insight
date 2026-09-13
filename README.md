@@ -56,6 +56,11 @@ model availability. See the [claim contract and synthetic replay](docs/structure
 These checks validate citations and audit behavior; automated extraction and
 semantic verification remain future work.
 
+The [entity registry](docs/entity_registry.md) keeps evidence-backed names and
+aliases in immutable versions. Exact name matching returns candidates; explicit
+claim-mention records preserve unresolved, ambiguous, and resolved decisions.
+Renames and later decisions retain their own model-availability cutoffs.
+
 ## Design principles
 
 ### Point-in-time integrity
@@ -112,6 +117,7 @@ src/causal_investment_engine/           Python package
   news.py                               Offline supplied-news adapter
   article_families.py                    Immutable relationships and exact-copy grouping
   claims.py                              Structured claims and supplied JSON boundary
+  entities.py                            Versioned entities and explicit mention decisions
   repository/                           SQLite storage, migrations, and errors
   scoring.py                            Transparent Bayesian/scenario utilities
   validation.py                         Calibration and walk-forward utilities
@@ -139,6 +145,7 @@ python examples/sec_filing_ingestion.py
 python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
+python examples/entity_resolution.py
 ```
 
 The [system walkthrough](examples/system_walkthrough.py) prints reproducible JSON
@@ -213,16 +220,17 @@ Exact retries are idempotent. If the same document-family/content pair arrives u
 
 ## Near-term roadmap
 
-1. Versioned entity registry and explicit, evidence-backed claim-mention links.
-2. Entity resolution against the semiconductor ontology, preserving ambiguity.
-3. Automated extraction with human labels and frozen holdout evaluation.
-4. Temporal causal graph and edge-review workflow.
-5. Historical event replay, controls, placebos, and causal refutation.
-6. Bayesian scenario calibration and company-driver translation.
-7. Event cards, thesis tracking, and weekly research briefs.
-8. Prospective paper evaluation before any capital-allocation use.
+1. Immutable review records and deterministic extraction with synthetic evaluation.
+2. Temporal graph validation and auditable edge review.
+3. Financial-driver and scenario translation.
+4. Historical event replay, controls, placebos, and causal refutation.
+5. Observed-outcome evaluation, calibration, and promotion gates.
+6. Event cards, thesis tracking, and weekly research briefs.
+7. Prospective paper evaluation before any capital-allocation use.
 
 See `docs/mvp_plan.md` for milestone detail and `CODEX.md` for the next implementation ticket.
+The [implementation tracker](docs/implementation_status.md) separates remaining
+offline software work from real-data release and promotion gates.
 
 ## Safety and compliance boundary
 

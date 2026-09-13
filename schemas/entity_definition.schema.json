@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/entity_definition.schema.json",
+  "title": "Immutable Entity Definition",
+  "description": "An evidence-backed entity declaration with explicit identity, version, aliases, ontology provenance, and model availability. No identity is inferred from a ticker or name alone.",
+  "$comment": "This schema describes the serialized typed contract; there is no entity JSON ingestion/parser API in this ticket. Clients construct EntityDefinition with enum members, immutable tuples, and aware datetimes. Enable date-time format checking. Python additionally validates UTF-8 encodability, distinct tuple values, self-supersession, and observed_at <= available_to_model_at, and normalizes UTC instants and tuple ordering. The repository verifies canonical persisted evidence at observed_at, a single linear version chain with the same identity/type, an unsuperseded parent, and nondecreasing corresponding parent knowledge times. Schema validation alone cannot enforce these reference or cross-field conditions. Optional null defaults are annotations.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "entity_id",
+    "entity_version_id",
+    "entity_type",
+    "canonical_name",
+    "aliases",
+    "ontology_version",
+    "evidence_ids",
+    "observed_at",
+    "available_to_model_at",
+    "enabled"
+  ],
+  "properties": {
+    "entity_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Explicit stable identity, independent of name, alias, or ticker."
+    },
+    "entity_version_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable identifier for this exact declaration and provenance."
+    },
+    "entity_type": {
+      "enum": [
+        "issuer",
+        "security",
+        "private_company",
+        "government",
+        "product",
+        "technology",
+        "policy",
+        "geography",
+        "financial_driver"
+      ]
+    },
+    "canonical_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Explicit display-name declaration; not authenticated or inferred."
+    },
+    "aliases": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "description": "Exact case-sensitive alternate-name declarations. May be empty or shared across entities. Python requires a tuple and sorts unique aliases lexically."
+    },
+    "ontology_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared ontology version; no registry lookup is performed."
+    },
+    "evidence_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "minItems": 1,
+      "description": "Canonical persisted supporting evidence IDs, model-visible by observed_at. Python requires a tuple and sorts unique IDs lexically."
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared observation time for this registry assertion, independent of the source publication timestamp."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared entity-version availability at or after observed_at; controls point-in-time visibility."
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "Explicit eligibility of this version for candidate discovery and mention references. No value is inferred."
+    },
+    "supersedes_entity_version_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null,
+      "description": "Previous current version of the same entity and type; omit or use null for the single root."
+    }
+  }
+}

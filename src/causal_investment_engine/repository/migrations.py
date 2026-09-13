@@ -752,6 +752,190 @@ _STRUCTURED_CLAIM_STATEMENTS = (
 ) + _immutable_triggers("structured_claims")
 
 
+_ENTITY_REGISTRY_STATEMENTS = (
+    """
+    CREATE TABLE entity_definitions (
+        entity_id TEXT NOT NULL,
+        entity_version_id TEXT PRIMARY KEY NOT NULL,
+        entity_type TEXT NOT NULL CHECK (entity_type IN (
+            'issuer', 'security', 'private_company', 'government', 'product',
+            'technology', 'geography', 'financial_driver', 'policy'
+        )),
+        canonical_name TEXT NOT NULL,
+        aliases_json TEXT NOT NULL,
+        ontology_version TEXT NOT NULL,
+        evidence_ids_json TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        supersedes_entity_version_id TEXT
+            REFERENCES entity_definitions(entity_version_id) ON DELETE RESTRICT,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (length(CAST(entity_id AS BLOB)) > 0),
+        CHECK (length(CAST(entity_version_id AS BLOB)) > 0),
+        CHECK (length(CAST(canonical_name AS BLOB)) > 0),
+        CHECK (length(CAST(ontology_version AS BLOB)) > 0),
+        CHECK (observed_at <= available_to_model_at),
+        CHECK (supersedes_entity_version_id IS NULL
+            OR entity_version_id <> supersedes_entity_version_id)
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_entity_root
+        ON entity_definitions(entity_id) WHERE supersedes_entity_version_id IS NULL
+    """,
+    """
+    CREATE UNIQUE INDEX uq_entity_successor
+        ON entity_definitions(supersedes_entity_version_id)
+    """,
+    """
+    CREATE INDEX idx_entities_available
+        ON entity_definitions(available_to_model_at, entity_id)
+    """,
+    """
+    CREATE INDEX idx_entity_history
+        ON entity_definitions(entity_id, available_to_model_at)
+    """,
+    """
+    CREATE TRIGGER entity_definitions_reject_conflicting_insert
+    BEFORE INSERT ON entity_definitions
+    WHEN EXISTS (
+        SELECT 1 FROM entity_definitions
+        WHERE entity_version_id = NEW.entity_version_id
+           OR supersedes_entity_version_id = NEW.supersedes_entity_version_id
+           OR (NEW.supersedes_entity_version_id IS NULL
+               AND supersedes_entity_version_id IS NULL AND entity_id = NEW.entity_id)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'entity_definitions is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER entity_definitions_require_existing_parent
+    BEFORE INSERT ON entity_definitions
+    WHEN NEW.supersedes_entity_version_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM entity_definitions
+        WHERE entity_version_id = NEW.supersedes_entity_version_id
+          AND entity_id = NEW.entity_id AND entity_type = NEW.entity_type
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'entity parent must already exist with the same identity and type');
+    END
+    """,
+    """
+    CREATE TRIGGER entity_definitions_reject_reversed_knowledge_times
+    BEFORE INSERT ON entity_definitions
+    WHEN EXISTS (
+        SELECT 1 FROM entity_definitions
+        WHERE entity_version_id = NEW.supersedes_entity_version_id
+          AND (observed_at > NEW.observed_at OR available_to_model_at > NEW.available_to_model_at)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'entity knowledge times cannot precede its parent');
+    END
+    """,
+    """
+    CREATE TABLE claim_mentions (
+        mention_id TEXT PRIMARY KEY NOT NULL,
+        claim_id TEXT NOT NULL REFERENCES structured_claims(claim_id) ON DELETE RESTRICT,
+        evidence_id TEXT NOT NULL REFERENCES evidence_records(evidence_id) ON DELETE RESTRICT,
+        span_start INTEGER NOT NULL CHECK (typeof(span_start) = 'integer' AND span_start >= 0),
+        span_end INTEGER NOT NULL CHECK (typeof(span_end) = 'integer' AND span_end > span_start),
+        quote TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('unresolved', 'ambiguous', 'resolved')),
+        entity_version_ids_json TEXT NOT NULL,
+        basis_evidence_ids_json TEXT NOT NULL,
+        information_cutoff TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        available_to_model_at TEXT NOT NULL,
+        method TEXT NOT NULL,
+        method_version TEXT NOT NULL,
+        ontology_version TEXT NOT NULL,
+        data_snapshot_id TEXT NOT NULL,
+        supersedes_mention_id TEXT REFERENCES claim_mentions(mention_id) ON DELETE RESTRICT,
+        record_hash TEXT NOT NULL,
+        inserted_at TEXT NOT NULL,
+        CHECK (length(CAST(mention_id AS BLOB)) > 0),
+        CHECK (length(CAST(quote AS BLOB)) > 0),
+        CHECK (length(CAST(method AS BLOB)) > 0 AND length(CAST(method_version AS BLOB)) > 0),
+        CHECK (length(CAST(ontology_version AS BLOB)) > 0 AND length(CAST(data_snapshot_id AS BLOB)) > 0),
+        CHECK (information_cutoff <= generated_at AND generated_at <= available_to_model_at),
+        CHECK (supersedes_mention_id IS NULL OR mention_id <> supersedes_mention_id)
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX uq_claim_mention_root
+        ON claim_mentions(claim_id, evidence_id, span_start, span_end)
+        WHERE supersedes_mention_id IS NULL
+    """,
+    """
+    CREATE UNIQUE INDEX uq_claim_mention_successor ON claim_mentions(supersedes_mention_id)
+    """,
+    """
+    CREATE INDEX idx_mentions_available
+        ON claim_mentions(available_to_model_at, generated_at, mention_id)
+    """,
+    """
+    CREATE INDEX idx_mentions_claim_available
+        ON claim_mentions(claim_id, available_to_model_at, generated_at, mention_id)
+    """,
+    """
+    CREATE TRIGGER claim_mentions_reject_conflicting_insert
+    BEFORE INSERT ON claim_mentions
+    WHEN EXISTS (
+        SELECT 1 FROM claim_mentions
+        WHERE mention_id = NEW.mention_id OR supersedes_mention_id = NEW.supersedes_mention_id
+           OR (NEW.supersedes_mention_id IS NULL AND supersedes_mention_id IS NULL
+               AND claim_id = NEW.claim_id AND evidence_id = NEW.evidence_id
+               AND span_start = NEW.span_start AND span_end = NEW.span_end)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'claim_mentions is append-only: conflicting insert');
+    END
+    """,
+    """
+    CREATE TRIGGER claim_mentions_require_existing_claim_and_evidence
+    BEFORE INSERT ON claim_mentions
+    WHEN NOT EXISTS (SELECT 1 FROM structured_claims WHERE claim_id = NEW.claim_id)
+      OR NOT EXISTS (SELECT 1 FROM evidence_records WHERE evidence_id = NEW.evidence_id)
+    BEGIN
+        SELECT RAISE(ABORT, 'mention claim and evidence must already exist');
+    END
+    """,
+    """
+    CREATE TRIGGER claim_mentions_require_existing_parent
+    BEFORE INSERT ON claim_mentions
+    WHEN NEW.supersedes_mention_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM claim_mentions
+        WHERE mention_id = NEW.supersedes_mention_id AND claim_id = NEW.claim_id
+          AND evidence_id = NEW.evidence_id AND span_start = NEW.span_start AND span_end = NEW.span_end
+          AND CAST(quote AS BLOB) = CAST(NEW.quote AS BLOB)
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'mention parent must already exist for the same claim and exact span');
+    END
+    """,
+    """
+    CREATE TRIGGER claim_mentions_reject_future_references
+    BEFORE INSERT ON claim_mentions
+    WHEN EXISTS (
+        SELECT 1 FROM structured_claims WHERE claim_id = NEW.claim_id
+          AND available_to_model_at > NEW.information_cutoff
+    ) OR EXISTS (
+        SELECT 1 FROM evidence_records WHERE evidence_id = NEW.evidence_id
+          AND available_to_model_at > NEW.information_cutoff
+    ) OR EXISTS (
+        SELECT 1 FROM claim_mentions WHERE mention_id = NEW.supersedes_mention_id
+          AND available_to_model_at > NEW.information_cutoff
+    )
+    BEGIN
+        SELECT RAISE(ABORT, 'mention references were unavailable at the information cutoff');
+    END
+    """,
+) + _immutable_triggers("entity_definitions") + _immutable_triggers("claim_mentions")
+
+
 MIGRATIONS = (
     Migration(
         version=1,
@@ -782,6 +966,11 @@ MIGRATIONS = (
         version=5,
         name="structured_claims",
         statements=_STRUCTURED_CLAIM_STATEMENTS,
+    ),
+    Migration(
+        version=6,
+        name="entity_registry_and_claim_mentions",
+        statements=_ENTITY_REGISTRY_STATEMENTS,
     ),
 )
 

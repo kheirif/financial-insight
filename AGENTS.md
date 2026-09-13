@@ -63,8 +63,8 @@ For every behavior change:
 
 ## Current foundation
 
-The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented. Immutable structured claims and the deterministic boundary for supplied extraction results now verify exact evidence spans and extraction provenance.
+The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented. Immutable structured claims verify exact evidence spans and extraction provenance. The versioned entity registry and explicit unresolved/ambiguous/resolved claim-mention records preserve point-in-time identity declarations.
 
 ## Next scoped ticket
 
-Implement a versioned entity registry and explicit claim-mention links, following `CODEX.md`. Preserve point-in-time availability and ontology provenance; require persisted claim/evidence references and verified mention spans. Keep unresolved or ambiguous mentions explicit. Use synthetic fixtures. Do not add external model/provider calls, infer identity from a ticker alone, infer causal validity, or introduce brokerage execution.
+Implement immutable research review records and a deterministic extraction baseline with frozen synthetic evaluation fixtures, following `CODEX.md` and `docs/implementation_status.md`. Preserve point-in-time references, reviewer/method provenance, explicit abstention, and review lineage. Treat synthetic evaluation as software validation, not a real-data release gate. Do not add external model/provider calls, infer causal validity, or introduce brokerage execution.

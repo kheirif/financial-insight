@@ -52,3 +52,4 @@ jobs:
           python examples/article_family_clustering.py
           python examples/system_walkthrough.py
           python examples/structured_claim_extraction.py
+          python examples/entity_resolution.py
