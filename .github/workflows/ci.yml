@@ -53,3 +53,5 @@ jobs:
           python examples/system_walkthrough.py
           python examples/structured_claim_extraction.py
           python examples/entity_resolution.py
+          python examples/research_reviews.py
+          python examples/extraction_evaluation.py

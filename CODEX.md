@@ -114,6 +114,19 @@ never chooses an identity automatically. See `docs/entity_registry.md` and
 `examples/entity_resolution.py`. Later renames, disabled versions, and mention
 decisions preserve historical queries. Existing claims and evidence are unchanged.
 
+### Research reviews and deterministic extraction — implemented
+
+`ResearchReview` records explicit accept/reject/abstain decisions and adjudications
+over persisted claims, mentions, or causal edges. Review versions preserve their
+target, reviewer/role scope, supporting evidence, and model/prompt/ontology/snapshot
+provenance; later decisions do not overwrite targets. `RuleBasedExtractor` applies
+persisted, versioned literal cue rules to exact nonblank English source lines,
+recording claims or explicit abstentions in an atomic `ExtractionRun`.
+Migration 7 adds review and extraction-run storage. The committed synthetic
+holdout reports precision, recall, citation correctness, status accuracy, and
+coverage; it is not independent real-data evidence of model quality. See
+`docs/research_reviews.md`, `docs/extraction_baseline.md`, and their examples.
+
 ## Mandatory design rules
 
 ### 1. Point-in-time integrity
@@ -246,9 +259,13 @@ The concrete offline adapters, `SECFilingAdapter`, `CompanyIRAdapter`,
 article-family relationship layer use synthetic fixtures. Structured claim
 storage and validation of supplied extraction results are also implemented.
 The versioned entity registry and explicit claim-mention links are implemented.
-Next work adds immutable research reviews and a deterministic extraction baseline
-with frozen synthetic evaluation fixtures, preserving explicit abstention and
-point-in-time review provenance. Follow `docs/implementation_status.md` for the
+Research reviews and a deterministic extraction baseline are implemented with
+point-in-time provenance, explicit abstentions, and frozen synthetic fixtures.
+Next work connects claims and mentions to immutable event assemblies and validates
+temporal graph snapshots with pinned entities, reviews, and financial-driver
+paths. Composed legacy analytical writers must use the transaction/savepoint
+pattern. Review acceptance keeps a hypothesis; it does not identify causality.
+Follow `docs/implementation_status.md` for the
 remaining offline MVP sequence. Real-data extraction and forecast promotion gates
 remain separate from synthetic software checks. External model calls require a
 separately scoped change. External
@@ -277,4 +294,6 @@ python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
 python examples/entity_resolution.py
+python examples/research_reviews.py
+python examples/extraction_evaluation.py
 ```

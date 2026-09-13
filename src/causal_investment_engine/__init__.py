@@ -33,6 +33,8 @@ from .claims import ClaimExtractionService, EvidenceSpan, StructuredClaim
 from .entities import (
     ClaimMention, EntityDefinition, EntityResolutionService, EntityType, MentionStatus,
 )
+from .reviews import ResearchReview, ReviewDecision, ReviewRole, ReviewService, ReviewTargetType
+from .extraction import ExtractionAbstention, ExtractionLineage, ExtractionRun, RuleBasedExtractor
 from .adapters import (
     CompanyIRIngestionAdapter,
     IngestionAdapter,
@@ -57,6 +59,9 @@ __all__ = [
     "EntityDefinition",
     "EntityResolutionService",
     "EntityType",
+    "ExtractionAbstention",
+    "ExtractionLineage",
+    "ExtractionRun",
     "EvidenceStatus",
     "Event",
     "Forecast",
@@ -72,6 +77,12 @@ __all__ = [
     "NewsProviderIngestionAdapter",
     "RegulatorGovernmentAdapter",
     "RegulatorIngestionAdapter",
+    "ResearchReview",
+    "ReviewDecision",
+    "ReviewRole",
+    "ReviewService",
+    "ReviewTargetType",
+    "RuleBasedExtractor",
     "SECIngestionAdapter",
     "SECFilingAdapter",
     "Scenario",

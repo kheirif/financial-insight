@@ -83,8 +83,11 @@ validation path. A synthetic labeled replay checks corrections, denials, later
 confirmations, and delayed model availability. This is not an automated extractor
 or a measured precision/recall result. A versioned entity registry and explicit
 claim-mention links are now implemented, including ambiguous/unresolved states,
-exact candidate lookup, and historical rename/decision replay. Immutable reviews,
-automated extraction, and frozen holdout evaluation remain open deliverables.
+exact candidate lookup, and historical rename/decision replay. Immutable reviews
+and adjudications are implemented. A bounded English line/cue extraction baseline
+records exact citations and explicit abstentions against a committed synthetic
+holdout. It establishes software behavior and known vocabulary limits; real-data
+extraction evaluation, independent labels, and the original exit gate remain open.
 
 Deliverables:
 

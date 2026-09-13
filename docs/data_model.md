@@ -31,7 +31,8 @@ The repository rejects evidence unavailable at `information_cutoff`.
 All timestamp-bearing contracts (`EvidenceRecord`, `Event`, `CausalEdge`,
 `Scenario`, `Forecast`, `SourceDefinition`, `IngestionEnvelope`,
 `ArticleRelationship`, `ArticleRelationshipRetraction`, `ArticleFamily`, and
-`StructuredClaim`, `EntityDefinition`, and `ClaimMention`) require
+`StructuredClaim`, `EntityDefinition`, `ClaimMention`, `ResearchReview`, and
+`ExtractionRun`) require
 timezone-aware datetime inputs and normalize them to UTC before ordering or
 context comparisons. Optional timestamps remain `None` when omitted. The four
 source timestamps retain their distinct meanings.
@@ -457,6 +458,23 @@ decisions. Active queries apply supersession only from its model availability.
 See [the complete entity and mention API](entity_registry.md) for reference checks,
 candidate matching, pinned versions, transaction behavior, and SQL guard limits.
 
+### Research reviews and extraction runs
+
+Migration 7 adds `research_reviews` and `extraction_runs`. Review decisions have
+linear versions within a target/reviewer/role scope, evidence references, explicit
+cutoff/generation/availability times, and method/model/prompt/ontology/snapshot
+provenance. Adjudications cite at least two model-visible reviews from distinct
+declared reviewers of the same target. Acceptance never changes the target's
+claim state or establishes causal validity. See [the review API](research_reviews.md).
+
+Extraction runs pin canonical source and rule evidence, the exact rules hash,
+generated claim IDs, and exact abstention spans with reasons. Run and claim writes
+share one transaction; retries check both immutable run and claim payloads. The
+literal-cue baseline preserves all three analytical timestamps and requires
+explicit denial lineage. The committed fixture and rule hashes make the synthetic
+evaluation reproducible; they do not authenticate independent labels or establish
+real-data quality. See [the extraction baseline](extraction_baseline.md).
+
 ### `events` and `event_evidence`
 
 An event is a point-in-time interpretation of one or more persisted evidence records. Evidence order is retained for deterministic reconstruction.
@@ -537,6 +555,11 @@ Migration 6 adds entity and mention tables, immutable payloads, indexes, and
 insertion/mutation guards. Migrations 1–5 and existing audit records remain
 unchanged. No identities or links are inferred or backfilled from existing
 tickers, free-text claims, or the static universe configuration.
+
+Migration 7 adds research review and extraction-run tables with immutable payloads,
+reference and lineage checks, and availability indexes. Migrations 1–6 and their
+existing audit records remain unchanged. No reviews, labels, or extraction runs
+are backfilled from prior records.
 
 After a migration has reached a shared branch:
 

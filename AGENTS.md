@@ -63,8 +63,8 @@ For every behavior change:
 
 ## Current foundation
 
-The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, deterministic ingestion boundary, offline SEC/company IR/regulator/government/news adapters, and article-family relationship layer are also implemented. Immutable structured claims verify exact evidence spans and extraction provenance. The versioned entity registry and explicit unresolved/ambiguous/resolved claim-mention records preserve point-in-time identity declarations.
+The SQLite repository, immutable evidence lineage, point-in-time queries, scenario storage, forecast storage, and mutation guards are implemented. The source registry, offline adapters, article relationships, structured claims, and versioned entity/mention layer are implemented. Immutable research reviews and adjudication preserve explicit decisions. The deterministic extraction baseline records rules provenance, exact source spans, and abstentions, with a frozen synthetic evaluation fixture.
 
 ## Next scoped ticket
 
-Implement immutable research review records and a deterministic extraction baseline with frozen synthetic evaluation fixtures, following `CODEX.md` and `docs/implementation_status.md`. Preserve point-in-time references, reviewer/method provenance, explicit abstention, and review lineage. Treat synthetic evaluation as software validation, not a real-data release gate. Do not add external model/provider calls, infer causal validity, or introduce brokerage execution.
+Implement the claims-to-events assembly bridge and temporal graph validation, following `CODEX.md` and `docs/implementation_status.md`. Pin claims, mentions, entity versions, reviews, evidence, and analytical provenance at explicit cutoffs. Reject contemporaneous cycles while allowing strictly lagged cycles, and check paths to financial drivers. Modernize composed analytical writes to the existing transaction/savepoint pattern. Accepted reviews retain hypotheses; they do not establish causal validity. Use synthetic fixtures and no external model/provider or brokerage calls.

@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://financial-insight.local/schemas/research_review.schema.json",
+  "title": "Immutable Research Review",
+  "description": "A supplied accept, reject, or abstain decision about one persisted claim, mention, or causal hypothesis. Adjudication preserves exact basis review IDs without establishing truth or independence.",
+  "$comment": "This schema describes serialized ResearchReview values; no review JSON parser is provided. Python clients explicitly construct enums, aware datetimes, and immutable tuples. Enable date-time format checks. Python additionally validates UTF-8 encodability, self-reference rejection, and cutoff <= generated <= available; unique identifier tuples sort lexically. The repository verifies model-visible canonical targets/evidence/basis reviews and a linear same-scope supersession chain. Claims and mentions use available_to_model_at for target visibility; existing causal edges use generated_at. Adjudication requires same-target basis records from at least two distinct declared reviewer IDs; authentication, independence, semantic entailment, and causal validity are not established. JSON Schema cannot enforce those reference or cross-field rules. Optional defaults are annotations only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "review_id",
+    "target_type",
+    "target_id",
+    "decision",
+    "reviewer_id",
+    "role",
+    "rationale",
+    "evidence_ids",
+    "information_cutoff",
+    "generated_at",
+    "available_to_model_at",
+    "method_version",
+    "model_version",
+    "prompt_version",
+    "ontology_version",
+    "data_snapshot_id"
+  ],
+  "properties": {
+    "review_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Immutable identity of this exact review decision and provenance."
+    },
+    "target_type": {
+      "enum": [
+        "claim",
+        "mention",
+        "causal_edge"
+      ]
+    },
+    "target_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Canonical persisted exact target under target_type. A revised target is a different review scope."
+    },
+    "decision": {
+      "enum": [
+        "accept",
+        "reject",
+        "abstain"
+      ],
+      "description": "Supplied assessment only; acceptance does not alter target status or establish causal truth."
+    },
+    "reviewer_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared reviewer identity; not authenticated and not proof of reviewer independence."
+    },
+    "role": {
+      "enum": [
+        "review",
+        "adjudication"
+      ]
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Explicit explanation, including for abstention; semantic support is not inferred."
+    },
+    "evidence_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "minItems": 1,
+      "description": "Nonempty canonical persisted basis evidence IDs, model-visible by information_cutoff. Python sorts the unique tuple lexically."
+    },
+    "information_cutoff": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Latest knowledge permitted for the target, supporting evidence, basis reviews, and superseded parent review."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared review-generation time, at or after information_cutoff."
+    },
+    "available_to_model_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Declared earliest review visibility, at or after generated_at; controls inclusive point-in-time queries."
+    },
+    "method_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared model version or an explicit no-model marker for manual review."
+    },
+    "prompt_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "Declared prompt version or an explicit no-prompt marker."
+    },
+    "ontology_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "data_snapshot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "basis_review_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "default": [],
+      "description": "Empty for ordinary review; at least two existing same-target reviews from distinct declared reviewers for adjudication. Older visible basis versions may be pinned. Python sorts unique IDs lexically."
+    },
+    "supersedes_review_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "\\S",
+      "default": null,
+      "description": "Previous current review under the same target type/ID, reviewer ID, and role; omit or use null for the single root."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "const": "review"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "basis_review_ids": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "const": "adjudication"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "basis_review_ids"
+        ],
+        "properties": {
+          "basis_review_ids": {
+            "minItems": 2
+          }
+        }
+      }
+    }
+  ]
+}

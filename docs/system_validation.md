@@ -25,6 +25,8 @@ python examples/article_family_clustering.py
 python examples/system_walkthrough.py
 python examples/structured_claim_extraction.py
 python examples/entity_resolution.py
+python examples/research_reviews.py
+python examples/extraction_evaluation.py
 ```
 
 To save the walkthrough output locally:
@@ -108,6 +110,15 @@ syndication/retraction history, and timestamp normalization across daylight-savi
 transitions.
 
 ## Interpretation and boundaries
+
+`examples/research_reviews.py` exercises two supplied reviews, explicit
+adjudication, later review versions, and historical visibility without changing
+the target claim. `examples/extraction_evaluation.py` evaluates a bounded
+deterministic extractor against a frozen 16-case synthetic fixture. Rules and
+labels were committed before evaluation; reports include content hashes,
+abstentions, coverage, citation checks, and separate precision/recall and status
+metrics. These fixtures include unsupported cases and deliberate vocabulary
+misses. They do not satisfy the independent real-data holdout or promotion gates.
 
 `examples/entity_resolution.py` adds a separate synthetic replay for explicit
 entity declarations, shared-alias ambiguity, supplied mention decisions, later
